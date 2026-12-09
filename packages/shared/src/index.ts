@@ -771,7 +771,6 @@ export const ASPECT_RATIOS = {
 export type AspectRatio = keyof typeof ASPECT_RATIOS;
 const aspectRatios = Object.keys(ASPECT_RATIOS) as [AspectRatio, ...AspectRatio[]];
 
-export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
 export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
 const brandSchema = z

@@ -7,7 +7,6 @@ coverage/
 .env.*
 !.env.example
 storage/documents/*
-storage/generated/*
 !storage/**/.gitkeep
 playwright-report/
 test-results/

@@ -44,7 +44,8 @@ createServer(async (req, res) => {
     // Team chat: word by word; "long" in the message -> a slow answer so the E2E can press Stop.
     const long = /long/i.test(last.content);
     const cites = messages[0].content.includes('<document n="1"');
-    const words = (long ? 'This is a deliberately slow answer. '.repeat(20) : cites ? 'The project file covers this [1].' : 'Hello from the fake model.').split(/(?<= )/);
+    const markdown = /markdown/i.test(last.content) && 'Here is **the plan**:\n\n- first step\n- second step\n\n```js\nconsole.log(42)\n```\n\n<img src=x onerror=alert(1)>';
+    const words = (long ? 'This is a deliberately slow answer. '.repeat(20) : cites ? 'The project file covers this [1].' : markdown || 'Hello from the fake model.').split(/(?<= )/);
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     let closed = false;
     res.on('close', () => (closed = true));

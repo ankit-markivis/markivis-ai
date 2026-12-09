@@ -160,7 +160,9 @@ export const api = {
   restoreAgentVersion: (id: string, version: number) => call<AgentDetail>(`/agents/${id}/versions/${version}/restore`, { method: 'POST' }),
   shareAgent: (id: string, input: ShareAgentInput) => call<AgentDetail>(`/agents/${id}/shares`, { method: 'POST', ...json(input) }),
   chatModels: () => call<ChatModelOption[]>('/chat/models'),
-  conversations: () => call<ConversationSummary[]>('/chat/conversations'),
+  conversations: (q?: string) => call<ConversationSummary[]>(`/chat/conversations${q ? `?${new URLSearchParams({ q })}` : ''}`),
+  messageFeedback: (conversationId: string, messageId: string, rating: 'up' | 'down' | null) =>
+    call<ChatMessageView>(`/chat/conversations/${conversationId}/messages/${messageId}/feedback`, { method: 'PUT', ...json({ rating }) }),
   conversation: (id: string) => call<ConversationDetail>(`/chat/conversations/${id}`),
   createConversation: (input: Partial<CreateConversationInput>) => call<ConversationDetail>('/chat/conversations', { method: 'POST', ...json(input) }),
   updateConversation: (id: string, patch: UpdateConversationInput) => call<ConversationDetail>(`/chat/conversations/${id}`, { method: 'PATCH', ...json(patch) }),

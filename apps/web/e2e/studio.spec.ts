@@ -115,7 +115,7 @@ test.describe.serial('creative studio and admin insights', () => {
     await page.goto('/admin/audit');
     await expect(page.getByRole('cell', { name: 'model_price.created' })).toBeVisible();
     await expect(page.getByRole('cell', { name: 'usage_limit.deleted' })).toBeVisible();
-    await page.getByLabel('Action contains').fill('creative.');
+    await page.getByLabel('Action starts with').fill('creative.');
     await page.getByRole('button', { name: 'Filter' }).click();
     await expect(page.getByRole('cell', { name: 'usage_limit.created' })).toHaveCount(0);
     await expect(page.getByRole('cell', { name: 'creative.asset_created' }).first()).toBeVisible();

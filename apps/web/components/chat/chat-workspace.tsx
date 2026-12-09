@@ -1,7 +1,7 @@
 'use client';
 
 import type { AgentDetail, ChatMessageView, CreativeJobView, ChatModelOption, ConversationDetail, ConversationSummary, ProjectSummary } from '@companyai/shared';
-import { BookOpenCheck, MessageSquare, Plus, RefreshCw, Send, Sparkles, Square, Trash2 } from 'lucide-react';
+import { BookOpenCheck, MessageSquare, Plus, RefreshCw, RotateCcw, Search, Send, Sparkles, Square, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
@@ -9,21 +9,38 @@ import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
 import { Alert, inputClass, Select } from '../ui/field';
+import { CopyButton, Markdown } from './markdown';
 
 const STATUS_NOTE: Partial<Record<ChatMessageView['status'], string>> = { STOPPED: 'Stopped', FAILED: 'Failed' };
 
-function Message({ m, conversationId, onChange }: { m: ChatMessageView; conversationId: string; onChange: (m: ChatMessageView) => void }) {
+function Message({ m, conversationId, onChange, onAskAgain }: { m: ChatMessageView; conversationId: string; onChange: (m: ChatMessageView) => void; onAskAgain?: () => void }) {
   const note = STATUS_NOTE[m.status];
+  const rate = (r: 'up' | 'down') => api.messageFeedback(conversationId, m.id, m.feedback === r ? null : r).then(onChange, () => undefined);
   return (
     <div className={cn('flex flex-col', m.role === 'user' ? 'items-end' : 'items-start')}>
-      <p
-        className={cn(
-          'max-w-[85%] rounded-2xl px-3.5 py-2 text-[13px] leading-relaxed whitespace-pre-wrap',
-          m.role === 'user' ? 'bg-accent text-accent-fg' : 'border border-line bg-surface',
-        )}
-      >
-        {m.content || (m.status === 'STREAMING' ? '…' : '')}
-      </p>
+      {m.role === 'user' ? (
+        <p className="max-w-[85%] rounded-2xl bg-accent px-3.5 py-2 text-[13px] leading-relaxed whitespace-pre-wrap text-accent-fg">{m.content}</p>
+      ) : (
+        <div className="max-w-[85%] min-w-0 rounded-2xl border border-line bg-surface px-3.5 py-2 text-[13px] leading-relaxed">
+          {m.content ? <Markdown text={m.content} /> : m.status === 'STREAMING' ? '…' : ''}
+        </div>
+      )}
+      {m.role === 'assistant' && m.status !== 'STREAMING' && m.content && (
+        <div className="mt-1 flex items-center gap-0.5" aria-label="Answer actions" role="group">
+          <CopyButton text={m.content} label="Copy answer" />
+          <button type="button" aria-label="Good answer" aria-pressed={m.feedback === 'up'} onClick={() => rate('up')} className={cn('rounded px-1 py-0.5 hover:text-fg', m.feedback === 'up' ? 'text-accent' : 'text-muted')}>
+            <ThumbsUp className="size-3.5" aria-hidden />
+          </button>
+          <button type="button" aria-label="Bad answer" aria-pressed={m.feedback === 'down'} onClick={() => rate('down')} className={cn('rounded px-1 py-0.5 hover:text-fg', m.feedback === 'down' ? 'text-accent' : 'text-muted')}>
+            <ThumbsDown className="size-3.5" aria-hidden />
+          </button>
+          {onAskAgain && (
+            <button type="button" onClick={onAskAgain} className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] text-muted hover:text-fg">
+              <RotateCcw className="size-3.5" aria-hidden /> Ask again
+            </button>
+          )}
+        </div>
+      )}
       {m.citations.length > 0 && (
         <ol aria-label="Sources" className="mt-1.5 max-w-[85%] space-y-0.5 text-[11px] text-muted">
           {m.citations.map((c) => (
@@ -146,11 +163,15 @@ export function ChatWorkspace({ agentId, projectId, canManageModels }: { agentId
   const [error, setError] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
 
-  const refreshList = useCallback(() => api.conversations().then(setList, () => undefined), []);
+  const [query, setQuery] = useState('');
+  const refreshList = useCallback(() => api.conversations(query.trim() || undefined).then(setList, () => undefined), [query]);
   useEffect(() => {
     api.chatModels().then(setModels, (e: Error) => setError(e.message));
     api.projects().then(setProjects, () => undefined);
-    void refreshList();
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(() => void refreshList(), 250); // debounce typing in the search box
+    return () => clearTimeout(t);
   }, [refreshList]);
   useEffect(() => {
     if (agentId) api.agent(agentId).then(setAgent, (e: Error) => setError(e.message));
@@ -180,9 +201,10 @@ export function ChatWorkspace({ agentId, projectId, canManageModels }: { agentId
     setAgent(null);
   }
 
-  function send(e?: FormEvent) {
+  /** Sends the draft, or `again` (the last question, re-asked as a new message; the earlier answer stays). */
+  function send(e?: FormEvent, again?: string) {
     e?.preventDefault();
-    const content = draft.trim();
+    const content = (again ?? draft).trim();
     if (!content || busy || streaming) return;
     void run(async () => {
       let c = conv;
@@ -198,7 +220,7 @@ export function ChatWorkspace({ agentId, projectId, canManageModels }: { agentId
       const id = c.id;
       const abort = new AbortController();
       setStreaming(abort);
-      setDraft('');
+      if (!again) setDraft('');
       try {
         await api.sendChatMessage(id, content, abort.signal, (ev) => {
           if (ev.type === 'start') patchMessages((m) => [...m, ev.userMessage, { ...ev.userMessage, id: ev.assistantMessageId, role: 'assistant', content: '', status: 'STREAMING' }]);
@@ -207,7 +229,7 @@ export function ChatWorkspace({ agentId, projectId, canManageModels }: { agentId
         });
       } catch (err) {
         if (!abort.signal.aborted) {
-          setDraft(content);
+          if (!again) setDraft(content);
           throw err;
         }
       } finally {
@@ -243,6 +265,11 @@ export function ChatWorkspace({ agentId, projectId, canManageModels }: { agentId
             <Plus aria-hidden /> New chat
           </Button>
         </div>
+        <div className="relative px-3 pb-2">
+          <Search className="pointer-events-none absolute top-2.5 left-5.5 size-3.5 text-muted" aria-hidden />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search chats" aria-label="Search chats" maxLength={200} className={cn(inputClass, 'h-8 pl-7 text-xs')} />
+        </div>
+        {query.trim() && list.length === 0 && <p className="px-4 text-xs text-muted">No chats match.</p>}
         <ul className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
           {list.map((c) => (
             <li key={c.id}>
@@ -290,8 +317,14 @@ export function ChatWorkspace({ agentId, projectId, canManageModels }: { agentId
               <>
                 <ContextBar c={conv} busy={busy} onRefresh={() => run(async () => setConv(await api.refreshChatContext(conv.id)))} />
                 {conv.instructions && <p className="rounded-lg border border-line px-3 py-2 text-xs text-muted">Task instructions: {conv.instructions}</p>}
-                {conv.messages.map((m) => (
-                  <Message key={m.id} m={m} conversationId={conv.id} onChange={(next) => patchMessages((all) => all.map((x) => (x.id === next.id ? next : x)))} />
+                {conv.messages.map((m, i) => (
+                  <Message
+                    key={m.id}
+                    m={m}
+                    conversationId={conv.id}
+                    onChange={(next) => patchMessages((all) => all.map((x) => (x.id === next.id ? next : x)))}
+                    onAskAgain={i === conv.messages.length - 1 && conv.messages[i - 1]?.role === 'user' && !streaming && !busy ? () => send(undefined, conv.messages[i - 1].content) : undefined}
+                  />
                 ))}
               </>
             ) : (

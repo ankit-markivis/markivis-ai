@@ -42,7 +42,7 @@ export function AuditLog() {
   return (
     <div className="space-y-4 px-6 py-6 md:px-8">
       <form onSubmit={filter} aria-label="Filter audit log" className="flex flex-wrap items-end gap-3">
-        <Field name="action" label="Action contains" placeholder="e.g. user., creative.asset" className="w-56" />
+        <Field name="action" label="Action starts with" placeholder="e.g. user. or creative.asset" className="w-56" />
         <Field name="from" label="From" type="date" />
         <Field name="to" label="To" type="date" />
         <Button type="submit" variant="outline">

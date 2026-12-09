@@ -65,4 +65,34 @@ test.describe.serial('team chat', () => {
     const seen = (await allBodies()) + bundle;
     for (const s of SECRETS) expect(seen).not.toContain(s);
   });
+
+  test('answers render Markdown safely; copy, rate, ask again and search', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/chat');
+    const input = page.getByLabel('Message', { exact: true });
+    await input.fill('Show me markdown please');
+    await input.press('Enter');
+    await expect(page.locator('strong', { hasText: 'the plan' })).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: 'second step' })).toBeVisible();
+    await expect(page.locator('pre code')).toHaveText('console.log(42)');
+    await expect(page.getByText('<img src=x onerror=alert(1)>')).toBeVisible(); // shown as text, never as markup
+    expect(await page.locator('img[src="x"]').count()).toBe(0);
+
+    const actions = page.getByRole('group', { name: 'Answer actions' }).last();
+    await actions.getByRole('button', { name: 'Good answer' }).click();
+    await expect(actions.getByRole('button', { name: 'Good answer' })).toHaveAttribute('aria-pressed', 'true');
+    await page.reload();
+    await page.getByRole('complementary', { name: 'Conversations' }).getByRole('button', { name: /Show me markdown/ }).click();
+    await expect(page.getByRole('button', { name: 'Good answer' }).last()).toHaveAttribute('aria-pressed', 'true'); // saved
+
+    await page.getByRole('button', { name: 'Ask again' }).click();
+    await expect(page.locator('pre code')).toHaveCount(2);
+
+    const sidebar = page.getByRole('complementary', { name: 'Conversations' });
+    await sidebar.getByLabel('Search chats').fill('console.log');
+    await expect(sidebar.getByRole('button', { name: /Show me markdown/ })).toBeVisible();
+    await expect(sidebar.getByRole('button', { name: /Say hello/ })).toHaveCount(0);
+    await sidebar.getByLabel('Search chats').fill('nothing matches this');
+    await expect(sidebar.getByText('No chats match.')).toBeVisible();
+  });
 });

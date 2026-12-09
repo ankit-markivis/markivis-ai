@@ -30,7 +30,18 @@ const envSchema = z.object({
   ANTHROPIC_BASE_URL: z.url().optional(),
   GEMINI_API_KEY: optionalSecret,
   GEMINI_BASE_URL: z.url().default('https://generativelanguage.googleapis.com/v1beta/openai'),
-  // LiteLLM, Bedrock Access Gateway, Ollama, vLLM...: any OpenAI-compatible endpoint. The key is optional (local servers).
+  // Amazon Bedrock (Converse API). Connect with a Bedrock API key, or an IAM access key pair. Ambient AWS credentials are never used.
+  BEDROCK_REGION: z.string().trim().min(1).default('us-east-1'),
+  BEDROCK_ENDPOINT: z.url().optional(),
+  BEDROCK_API_KEY: optionalSecret,
+  BEDROCK_ACCESS_KEY_ID: optionalSecret,
+  BEDROCK_SECRET_ACCESS_KEY: optionalSecret,
+  BEDROCK_SESSION_TOKEN: optionalSecret,
+  // Google Vertex AI (Gemini through the OpenAI-compatible endpoint). Needs a project and a service-account JSON file path.
+  VERTEX_PROJECT_ID: z.string().trim().min(1).optional(),
+  VERTEX_LOCATION: z.string().trim().regex(/^[a-z0-9-]+$/, 'Use a region such as us-central1, or "global"').default('us-central1'),
+  VERTEX_CREDENTIALS_FILE: z.string().trim().min(1).optional(),
+  // LiteLLM, Ollama, vLLM...: any OpenAI-compatible endpoint. The key is optional (local servers).
   OPENAI_COMPATIBLE_BASE_URL: z.url().optional(),
   OPENAI_COMPATIBLE_API_KEY: optionalSecret,
   // Uploaded files. Default: <repo>/storage/documents.
@@ -48,6 +59,8 @@ const envSchema = z.object({
   S3_SECRET_ACCESS_KEY: optionalSecret,
 }).superRefine((v, ctx) => {
   if (v.STORAGE_BACKEND === 's3' && !v.S3_BUCKET) ctx.addIssue({ code: 'custom', path: ['S3_BUCKET'], message: 'Required when STORAGE_BACKEND=s3' });
+  if (!!v.BEDROCK_ACCESS_KEY_ID !== !!v.BEDROCK_SECRET_ACCESS_KEY) ctx.addIssue({ code: 'custom', path: ['BEDROCK_SECRET_ACCESS_KEY'], message: 'Set both BEDROCK_ACCESS_KEY_ID and BEDROCK_SECRET_ACCESS_KEY, or neither' });
+  if (!!v.VERTEX_PROJECT_ID !== !!v.VERTEX_CREDENTIALS_FILE) ctx.addIssue({ code: 'custom', path: ['VERTEX_CREDENTIALS_FILE'], message: 'Set both VERTEX_PROJECT_ID and VERTEX_CREDENTIALS_FILE, or neither' });
   if (!!v.S3_ACCESS_KEY_ID !== !!v.S3_SECRET_ACCESS_KEY) ctx.addIssue({ code: 'custom', path: ['S3_SECRET_ACCESS_KEY'], message: 'Set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither' });
 });
 

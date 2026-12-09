@@ -297,14 +297,16 @@ const modelFields = {
   capabilities: z.array(z.enum(MODEL_CAPABILITIES)).min(1).max(MODEL_CAPABILITIES.length),
 };
 /** Model providers the server can route to. Which ones work depends on server configuration (see ProviderStatus). */
-export const MODEL_PROVIDERS = ['huggingface', 'openai', 'anthropic', 'gemini', 'openai_compatible'] as const;
+export const MODEL_PROVIDERS = ['huggingface', 'openai', 'anthropic', 'gemini', 'bedrock', 'vertex', 'openai_compatible'] as const;
 export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
 export const PROVIDER_LABEL: Record<ModelProvider, string> = {
   huggingface: 'Hugging Face',
   openai: 'OpenAI',
   anthropic: 'Anthropic',
   gemini: 'Google Gemini',
-  openai_compatible: 'OpenAI-compatible (LiteLLM, Bedrock gateway, local)',
+  bedrock: 'Amazon Bedrock',
+  vertex: 'Google Vertex AI',
+  openai_compatible: 'OpenAI-compatible (LiteLLM, other gateways, local)',
 };
 /** Capabilities each provider adapter implements. A model can only claim what its provider supports. */
 export const PROVIDER_CAPABILITIES: Record<ModelProvider, readonly ModelCapability[]> = {
@@ -312,6 +314,8 @@ export const PROVIDER_CAPABILITIES: Record<ModelProvider, readonly ModelCapabili
   openai: ['CHAT', 'TOOLS', 'VISION', 'IMAGE', 'EMBEDDING'],
   anthropic: ['CHAT', 'TOOLS', 'VISION'],
   gemini: ['CHAT', 'TOOLS', 'VISION', 'EMBEDDING'],
+  bedrock: ['CHAT', 'TOOLS', 'VISION'],
+  vertex: ['CHAT', 'TOOLS', 'VISION'],
   openai_compatible: ['CHAT', 'TOOLS', 'VISION', 'IMAGE', 'EMBEDDING'],
 };
 

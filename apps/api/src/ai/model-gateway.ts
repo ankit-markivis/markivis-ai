@@ -2,8 +2,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import { MODEL_PROVIDERS, PROVIDER_CAPABILITIES, PROVIDER_LABEL, type ModelProvider, type ProviderStatus } from '@companyai/shared';
 import { ENV, type Env } from '../config/env';
 import { AnthropicProvider } from './providers/anthropic';
+import { BedrockProvider } from './providers/bedrock';
 import { notConnected, type ProviderAdapter } from './providers/common';
 import { OpenAiCompatibleProvider } from './providers/openai-compatible';
+import { vertexProvider } from './providers/vertex';
 
 /** OpenAI-style chat messages: the app's neutral format. Adapters translate to their provider's wire format. */
 export type ContentPart = { type: 'text'; text: string } | { type: 'image'; mimeType: string; base64: string };
@@ -118,6 +120,15 @@ export class RoutingGateway extends ModelGateway {
         images: 'openai',
       }),
       anthropic: new AnthropicProvider(env.ANTHROPIC_API_KEY, env.ANTHROPIC_BASE_URL),
+      bedrock: new BedrockProvider({
+        region: env.BEDROCK_REGION,
+        endpoint: env.BEDROCK_ENDPOINT,
+        apiKey: env.BEDROCK_API_KEY,
+        accessKeyId: env.BEDROCK_ACCESS_KEY_ID,
+        secretAccessKey: env.BEDROCK_SECRET_ACCESS_KEY,
+        sessionToken: env.BEDROCK_SESSION_TOKEN,
+      }),
+      vertex: vertexProvider({ projectId: env.VERTEX_PROJECT_ID, location: env.VERTEX_LOCATION, credentialsFile: env.VERTEX_CREDENTIALS_FILE }),
     };
   }
 

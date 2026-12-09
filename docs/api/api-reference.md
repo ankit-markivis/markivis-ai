@@ -92,7 +92,7 @@ Precedence (strongest first): platform rules (code) > company > project > depart
 | Method | Path | Body | Result |
 |---|---|---|---|
 | GET | `/models` | — | `AiModelView[]` of the caller's organization |
-| GET | `/models/providers` | — | `ProviderStatus[]`: `{ id, label, configured, capabilities[] }` per provider (huggingface, openai, anthropic, gemini, openai_compatible). `configured` means credentials are set, not that they work |
+| GET | `/models/providers` | — | `ProviderStatus[]`: `{ id, label, configured, capabilities[] }` per provider (huggingface, openai, anthropic, gemini, bedrock, vertex, openai_compatible). `configured` means credentials are set, not that they work |
 | POST | `/models` | `{ provider (default huggingface), modelId, label, capabilities[] }` | `201 AiModelView`; `409` already registered; `400` a capability the provider does not support |
 | PATCH | `/models/:id` | any of `{ label, capabilities, enabled, isAdminAi, isChatDefault, allowedRoles[] }` (empty `allowedRoles` = every role) | `200`; setting `isAdminAi` / `isChatDefault` clears it on the previous model. `400` if the Admin AI model would be disabled or lack TOOLS, or the chat default would be disabled or lack CHAT |
 | DELETE | `/models/:id` | — | `204` |

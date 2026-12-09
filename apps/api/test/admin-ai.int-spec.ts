@@ -201,7 +201,7 @@ describe('providers', () => {
   it('lists provider status (never credentials) to Super Admins only', async () => {
     await as('pa').get('/models/providers').expect(403);
     const list = (await as('boss').get('/models/providers').expect(200)).body as { id: string; configured: boolean; capabilities: string[] }[];
-    expect(list.map((p) => p.id)).toEqual(['huggingface', 'openai', 'anthropic', 'gemini', 'openai_compatible']);
+    expect(list.map((p) => p.id)).toEqual(['huggingface', 'openai', 'anthropic', 'gemini', 'bedrock', 'vertex', 'openai_compatible']);
     expect(JSON.stringify(list)).not.toMatch(/key|token|secret/i);
   });
 

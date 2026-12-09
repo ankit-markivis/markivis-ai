@@ -72,7 +72,8 @@ Last updated: 2026-12-09. Branch `feat/phases-7-9` (not pushed). Baseline audit:
 - `ModelGateway` routes per model to adapters: Hugging Face router, OpenAI, Anthropic (official SDK), Gemini (OpenAI-compatible endpoint) and any OpenAI-compatible server (local or self-hosted). Keys per provider in `.env`; the Models page shows which providers have credentials.
 - Timeouts, retries with backoff (network errors, 408/425/429/5xx, `Retry-After` honoured, capped), and one error vocabulary (bad key → 503, rate limit → 429, unknown model → 502, timeout → 504). No silent fallback to another model.
 - Images as chat input (vision), embeddings, text-to-image and image-to-image where the provider supports them. Capabilities a provider lacks are refused when a model is registered.
-- Not done: AWS Bedrock adapter; live calls to any provider (no credentials).
+- Amazon Bedrock (Converse API) and Google Vertex AI adapters: see `docs/deployment/cloud-model-providers.md`. Tested against local fake servers (real AWS SDK requests, bearer and SigV4 auth); **not yet run against real Bedrock or Vertex** (no credentials).
+- Not done: live calls to any provider (no credentials); Bedrock/Vertex embeddings and images.
 
 **Phase 8 — Usage, pricing, limits, analytics**
 
@@ -114,7 +115,7 @@ Last updated: 2026-12-09. Branch `feat/phases-7-9` (not pushed). Baseline audit:
 - Live provider checks for OpenAI, Anthropic, Gemini and image models once keys exist (each: add key, register a model, Test).
 - Phase 9 remainder: Dockerfiles, API listen-address settings for containers, pgvector migration and search path (test on Linux PostgreSQL), web proxy sending `X-Request-Id`. Verify the S3 backend once against LocalStack or a real bucket.
 - Agent runs: usage per agent is tracked and limited through the usage tables and the Usage page; a dedicated run history with step-by-step traces and retries is not built.
-- AWS Bedrock adapter; marketing integrations (architecture only, not started).
+- Marketing integrations (architecture only, not started).
 
 ## Blocked / decisions needed
 

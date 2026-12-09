@@ -46,7 +46,9 @@ Written 2026-12-09 after auditing the repository (phases 0–6 built, all tests 
 | `openai` | OpenAI chat, embeddings, image generation and editing | `OPENAI_API_KEY` |
 | `anthropic` | Claude chat, streaming, tools, vision (Messages API) | `ANTHROPIC_API_KEY` |
 | `gemini` | Gemini through Google's OpenAI-compatible endpoint | `GEMINI_API_KEY` |
-| `openai_compatible` | LiteLLM, AWS Bedrock (through LiteLLM or Bedrock Access Gateway), local servers (Ollama, LM Studio) | `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY` |
+| `bedrock` | Amazon Bedrock Converse API (Claude, Llama, Nova, Mistral...): chat, streaming, tools, vision. Explicit credentials only (Bedrock API key or IAM key pair), never the machine's ambient AWS credentials | `BEDROCK_API_KEY` or `BEDROCK_ACCESS_KEY_ID` + `BEDROCK_SECRET_ACCESS_KEY`, `BEDROCK_REGION` |
+| `vertex` | Gemini on Google Vertex AI through its OpenAI-compatible endpoint (chat, streaming, tools, vision). Short-lived tokens minted from a service-account file | `VERTEX_PROJECT_ID`, `VERTEX_CREDENTIALS_FILE`, `VERTEX_LOCATION` |
+| `openai_compatible` | LiteLLM, other gateways, local servers (Ollama, LM Studio) | `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY` |
 
 The model registry stores provider + model id + capabilities. A model is offered only for capabilities its row declares **and** its adapter supports. Errors are normalized (provider name, status, short message; never the credential). Timeouts and retries (idempotent calls only, with backoff, never on 4xx) live in the adapter base.
 

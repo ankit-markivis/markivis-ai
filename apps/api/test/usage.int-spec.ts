@@ -203,7 +203,7 @@ describe('audit log and system health', () => {
     const h = (await as('boss').get('/admin/system').expect(200)).body as SystemHealth;
     expect(h.database.ok).toBe(true);
     expect(h.storage.ok).toBe(true);
-    expect(h.providers).toHaveLength(5);
+    expect(h.providers).toHaveLength(7);
     expect(h.last24h.failures).toBeGreaterThan(0);
     expect(JSON.stringify(h)).not.toMatch(/hf_|sk-|password/i);
   });

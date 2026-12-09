@@ -6,6 +6,8 @@ export interface OpenAiCompatibleConfig {
   id: string;
   baseUrl?: string;
   apiKey?: string;
+  /** Short-lived bearer tokens (Google OAuth) instead of a static key. Called per request: the source caches and refreshes. */
+  getToken?: () => Promise<string>;
   /** The setting an admin must set to connect this provider (named in errors, never its value). */
   keyName: string;
   /** Local servers often need no key: the base URL alone connects the provider. */
@@ -34,16 +36,17 @@ export class OpenAiCompatibleProvider implements ProviderAdapter {
   constructor(private readonly cfg: OpenAiCompatibleConfig) {}
 
   get configured() {
-    return !!this.cfg.baseUrl && (this.cfg.keyOptional || !!this.cfg.apiKey);
+    return !!this.cfg.baseUrl && (this.cfg.keyOptional || !!this.cfg.apiKey || !!this.cfg.getToken);
   }
 
-  private headers(json = true): Record<string, string> {
+  private async headers(json = true): Promise<Record<string, string>> {
     if (!this.configured) throw notConnected(this.cfg.id, this.cfg.keyName);
-    return { ...(this.cfg.apiKey ? { authorization: `Bearer ${this.cfg.apiKey}` } : {}), ...(json ? { 'content-type': 'application/json' } : {}) };
+    const token = this.cfg.getToken ? await this.cfg.getToken() : this.cfg.apiKey;
+    return { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(json ? { 'content-type': 'application/json' } : {}) };
   }
 
-  private post(path: string, body: object, opts: { signal?: AbortSignal; timeoutMs: number; retries?: number }, base = this.cfg.baseUrl) {
-    const headers = this.headers();
+  private async post(path: string, body: object, opts: { signal?: AbortSignal; timeoutMs: number; retries?: number }, base = this.cfg.baseUrl) {
+    const headers = await this.headers();
     return postWithRetry(this.cfg.id, `${base}${path}`, { headers, body: JSON.stringify(body) }, opts);
   }
 
@@ -118,7 +121,7 @@ export class OpenAiCompatibleProvider implements ProviderAdapter {
       form.append('prompt', req.prompt);
       form.append('size', size);
       form.append('image', new Blob([new Uint8Array(req.source.bytes)], { type: req.source.mimeType }), `source.${req.source.mimeType.split('/')[1]}`);
-      res = await postWithRetry(this.cfg.id, `${this.cfg.baseUrl}/images/edits`, { headers: this.headers(false), body: form }, { signal, timeoutMs: 240_000, retries: 0 });
+      res = await postWithRetry(this.cfg.id, `${this.cfg.baseUrl}/images/edits`, { headers: await this.headers(false), body: form }, { signal, timeoutMs: 240_000, retries: 0 });
     } else {
       res = await this.post('/images/generations', { model: req.modelId, prompt: req.prompt, size, n: 1 }, { signal, timeoutMs: 240_000, retries: 0 });
     }

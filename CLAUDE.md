@@ -31,6 +31,7 @@ After `migrate:create`, read the generated SQL: Prisma emits `DROP INDEX` for ha
 - Write audit rows with `AuditService.log(..., tx)` inside the same transaction as the change. Detail holds ids and field names only: never prompts, document text, passwords or tokens. `audit_logs` is append-only (DB trigger).
 - Layering: controller (HTTP only) → service (rules, transactions) → Prisma. Model providers only through `ModelGateway` (`apps/api/src/ai/model-gateway.ts`); tests inject `ScriptedGateway` (`test/helpers.ts`), never a real provider.
 - Admin AI: the model only gets tools from `AdminTools`. Change tools must stay propose-only (preview, then execute after the admin confirms) and execute through the existing services.
+- Files (documents, images) are read and written only through `DocumentStorage` (`STORAGE_BACKEND` picks local disk or S3). Never use `fs` paths for user files, and never hand out bucket URLs.
 - Document retrieval goes only through `DocumentSearch.search()` (`apps/api/src/documents/document-search.ts`) with project ids from `ProjectAccessService`. Retrieved text enters prompts only through the fenced documents block in `chat/chat-prompt.ts`. Any new retrieval path gets cases in `test/documents.int-spec.ts` (the cross-project leakage suite).
 - File parsing runs in-process with pure-JS readers (`documents/extract.ts`; PDFs in a worker thread). No Python sidecar and no native parsers (Smart App Control).
 - No hard-coded model IDs; the `ai_models` registry is the only source.

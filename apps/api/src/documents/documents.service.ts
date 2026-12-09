@@ -109,7 +109,7 @@ export class DocumentsService {
   /** The file to send back; 404 unless the caller can access the document's project. */
   async file(actor: AuthUser, id: string) {
     const d = await this.load(actor, id);
-    return { path: this.storage.path(d.doc.storageKey), title: d.doc.title, mimeType: d.doc.mimeType, size: d.doc.sizeBytes };
+    return { stream: await this.storage.stream(d.doc.storageKey), title: d.doc.title, mimeType: d.doc.mimeType, size: d.doc.sizeBytes };
   }
 
   async remove(actor: AuthUser, id: string): Promise<void> {

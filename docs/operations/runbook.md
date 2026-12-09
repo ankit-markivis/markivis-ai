@@ -18,6 +18,10 @@ For whoever keeps the workspace running. Commands are PowerShell from the reposi
 - Every HTTP response has an `X-Request-Id` header. To trace a user's problem, ask for the time and page, find the request line (`context: "http"`, method, path, status, ms), then filter by its `requestId`.
 - Logs never contain prompts, answers, document text, cookies or keys. A safety net masks key-like values; if you ever see a secret in a log, rotate it and report it as a bug.
 
+## File storage
+
+Files (documents and images) live in `STORAGE_DIR` (default) or in an S3 bucket. See [storage.md](storage.md) for switching, the one-time copy, and testing with an emulator. The Usage page shows which backend is in use and whether it is reachable.
+
 ## Backups
 
 ```powershell
@@ -28,6 +32,7 @@ powershell -ExecutionPolicy Bypass -File scripts\restore.ps1 -Backup backups\<fo
 - `backup.ps1` writes `db.dump` (pg_dump custom format), `files.zip` (everything in `STORAGE_DIR`: documents and images) and `manifest.json` (SHA-256 of both, row count of every table). It only reads the database.
 - `restore.ps1 -Verify` checks both checksums, restores into a throwaway `<db>_restore_check` database, compares every table's row count with the manifest, unpacks and counts the files, then drops the throwaway database. **Run it after every backup you intend to keep**: an unverified backup is a hope, not a backup.
 - Row counts are taken right after the dump, so on a busy system a count can differ slightly. Stop the API during the backup for an exact match.
+- With `STORAGE_BACKEND=s3`, `backup.ps1` backs up the database only (it warns, and the manifest says `backend: s3`). Protect the bucket with versioning and replication instead.
 - Copy backup folders off the machine (they contain everything, including password hashes and documents). `backups/` is git-ignored.
 
 Verified on 2026-12-09: dev database (34 tables) restored with matching counts; file archive round trip with nested folders; restore refused the live database and a non-empty one.

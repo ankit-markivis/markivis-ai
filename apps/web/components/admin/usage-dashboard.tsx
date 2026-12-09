@@ -265,7 +265,7 @@ function UsageTable({ rows }: { rows: UsageRow[] }) {
 function HealthPanel({ h }: { h: SystemHealth }) {
   const items: { label: string; ok: boolean; detail: string }[] = [
     { label: 'Database', ok: h.database.ok, detail: h.database.ok ? `${h.database.latencyMs} ms` : 'Not reachable' },
-    { label: 'File storage', ok: h.storage.ok, detail: h.storage.ok ? 'Writable' : 'Not writable' },
+    { label: 'File storage', ok: h.storage.ok, detail: `${h.storage.backend === 's3' ? 'S3 bucket' : 'Local disk'}: ${h.storage.ok ? 'reachable and writable' : 'not reachable'}` },
     {
       label: 'AI calls (24 h)',
       ok: h.last24h.failureRate < 0.1,

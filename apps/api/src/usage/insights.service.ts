@@ -1,6 +1,4 @@
-import { constants } from 'node:fs';
-import { access } from 'node:fs/promises';
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@companyai/database';
 import type {
   AuditLogView,
@@ -17,7 +15,7 @@ import type {
 import { ModelGateway } from '../ai/model-gateway';
 import { AuditService } from '../audit/audit.service';
 import type { AuthUser } from '../auth/auth.types';
-import { ENV, type Env } from '../config/env';
+import { DocumentStorage } from '../documents/document-storage';
 import { escapeLike, PrismaService } from '../prisma/prisma.service';
 import { periodWindow, UsageService } from './usage.service';
 
@@ -52,7 +50,7 @@ export class InsightsService {
     private readonly audit: AuditService,
     private readonly usage: UsageService,
     private readonly gateway: ModelGateway,
-    @Inject(ENV) private readonly env: Env,
+    private readonly storage: DocumentStorage,
   ) {}
 
   // ---- prices ----
@@ -214,10 +212,7 @@ export class InsightsService {
       () => false,
     );
     const latencyMs = Math.round(performance.now() - t);
-    const storageOk = await access(this.env.STORAGE_DIR, constants.W_OK).then(
-      () => true,
-      () => false,
-    );
+    const storageOk = await this.storage.check();
     const org = actor.organizationId;
     const since = new Date(Date.now() - 86_400_000);
     const [requests, failures, processing, failed, chunksWithoutEmbedding] = await Promise.all([
@@ -230,7 +225,7 @@ export class InsightsService {
     return {
       database: { ok: dbOk, latencyMs },
       providers: this.gateway.providers(),
-      storage: { ok: storageOk },
+      storage: { ok: storageOk, backend: this.storage.backend },
       last24h: { requests, failures, failureRate: requests ? failures / requests : 0 },
       documents: { processing, failed, chunksWithoutEmbedding },
     };

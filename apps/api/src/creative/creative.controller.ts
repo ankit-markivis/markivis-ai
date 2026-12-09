@@ -1,4 +1,3 @@
-import { createReadStream } from 'node:fs';
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
@@ -78,7 +77,7 @@ export class CreativeController {
   @Get('creative/assets/:id/file')
   async file(@CurrentUser() actor: AuthUser, @Param('id', uuid) id: string, @Query(new ZodPipe(fileQuery)) q: { download?: '1' }) {
     const f = await this.creative.file(actor, id);
-    return new StreamableFile(createReadStream(f.path), { type: f.mimeType, disposition: `${q.download ? 'attachment' : 'inline'}; filename="${f.filename}"` });
+    return new StreamableFile(f.stream, { type: f.mimeType, disposition: `${q.download ? 'attachment' : 'inline'}; filename="${f.filename}"` });
   }
 
   @Post('creative/assets/:id/edits')

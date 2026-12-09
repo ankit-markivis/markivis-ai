@@ -1,4 +1,3 @@
-import { createReadStream } from 'node:fs';
 import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { documentSearchSchema, MAX_DOCUMENT_BYTES } from '@companyai/shared';
@@ -37,7 +36,7 @@ export class DocumentsController {
   async download(@CurrentUser() actor: AuthUser, @Param('id', uuid) id: string) {
     const f = await this.documents.file(actor, id);
     const ascii = f.title.replace(/[^\x20-\x7e]|["\\]/g, '_');
-    return new StreamableFile(createReadStream(f.path), {
+    return new StreamableFile(f.stream, {
       type: f.mimeType,
       length: f.size,
       disposition: `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.title)}`,

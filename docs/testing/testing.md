@@ -3,7 +3,7 @@
 | Suite | Command | What it covers | Count (2026-12-09) |
 |---|---|---|---|
 | API unit (Jest) | `pnpm --filter @companyai/api test` | Pure logic: guideline engine, chat prompt, providers against a local fake HTTP server, image sniffing, review parsing, logger redaction | 71 |
-| API integration (Jest, real PostgreSQL) | `pnpm test:int` | Every HTTP route through the real Nest app and the `companyai_test` database, with a scripted model gateway | 125 |
+| API integration (Jest, real PostgreSQL) | `pnpm test:int` | Every HTTP route through the real Nest app and the `companyai_test` database, with a scripted model gateway | 136 |
 | Web unit (Vitest) | `pnpm --filter @companyai/web test` | Navigation by permission, API client, Markdown parser (including injection cases) | 11 |
 | End-to-end (Playwright, installed Chrome) | `pnpm test:e2e` | The real web app and API (built) on ports 3100/3101 against `companyai_test`, with a local fake model server | 20 |
 
@@ -28,11 +28,13 @@
 | Markdown cannot inject markup | `lib/markdown.test.ts`, `e2e/chat.spec.ts` |
 | Limits enforced in the API | `usage.int-spec.ts`, `e2e/studio.spec.ts` |
 | Append-only audit and usage tables | `app.int-spec.ts`, `usage.int-spec.ts` |
+| File storage contract: local and S3 behave the same; keys cannot be path tricks; whole API on S3 | `storage.int-spec.ts` (fake S3 server) |
 | LIKE wildcards are literal | `chat.int-spec.ts` (search), `usage.int-spec.ts` (audit filter) |
 
 ## Not covered by automated tests
 
 - Real provider calls (Hugging Face, OpenAI, Anthropic, Gemini): no credentials on the dev machine. The adapters are tested against a local fake HTTP server that speaks each API's format; live behaviour is unverified.
+- Real AWS S3 and LocalStack: the S3 code is tested against a fake S3 server only (`test/fake-s3.ts`).
 - pgvector search (blocked on this machine; see the AWS design).
 - Backup and restore are verified by `scripts\restore.ps1 -Verify`, run by hand (see the runbook), not in CI.
 - Load and soak testing.

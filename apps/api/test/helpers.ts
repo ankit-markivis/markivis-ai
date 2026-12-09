@@ -84,8 +84,8 @@ export const call = (name: string, args: object, id = `call_${name}_${Math.rando
   toolCalls: [{ id, name, arguments: JSON.stringify(args) }],
 });
 
-export async function buildApp(loginLimit = 1000, gateway: ModelGateway = new ScriptedGateway()) {
-  const env = loadEnv({ DATABASE_URL: DB_URL, APP_BASE_URL: ORIGIN, LOGIN_RATE_LIMIT_PER_MINUTE: String(loginLimit), NODE_ENV: 'test', STORAGE_DIR: path.join(os.tmpdir(), 'companyai-int-documents') });
+export async function buildApp(loginLimit = 1000, gateway: ModelGateway = new ScriptedGateway(), extraEnv: Record<string, string> = {}) {
+  const env = loadEnv({ DATABASE_URL: DB_URL, APP_BASE_URL: ORIGIN, LOGIN_RATE_LIMIT_PER_MINUTE: String(loginLimit), NODE_ENV: 'test', STORAGE_DIR: path.join(os.tmpdir(), 'companyai-int-documents'), ...extraEnv });
   const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(ENV).useValue(env).overrideProvider(ModelGateway).useValue(gateway).compile();
   const app = mod.createNestApplication<NestExpressApplication>({ bodyParser: false });
   configureApp(app, env);

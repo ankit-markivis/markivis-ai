@@ -83,6 +83,12 @@ Scope: what is enforced as of Phase 1, and the rules later phases must keep. Thr
 - Costs are labelled "estimated" everywhere: they come from the admin's price list, not provider invoices.
 - The audit viewer is read-only; `audit_logs` stays append-only.
 
+## File storage
+
+- All file access goes through `DocumentStorage` (local disk or S3); keys are server-made UUIDs, checked on every call, so file names and paths never come from users.
+- S3 buckets must be private. The API streams files to signed-in users after the project access check; it never creates bucket links.
+- S3 credentials come from `.env` (emulators) or the cloud role (AWS, preferred); they are never sent to the browser or logged.
+
 ## Logging (Phase 9)
 
 - Production logs are JSON lines with `requestId`, level, context and message; requests log method, path (no query), status and duration only.

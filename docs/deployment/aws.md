@@ -18,7 +18,7 @@ CloudWatch Logs <── JSON log lines (requestId per request);  CloudWatch alar
 - **Private subnets** for both services and RDS; only the ALB is public. The API is reachable only from the web service's security group, same as today's loopback-only rule.
 - **One API task** until the per-process parts move out (see "Before more than one API task").
 - **RDS PostgreSQL 17**, Multi-AZ for production, automated backups (7–35 days) plus point-in-time recovery. Enable `vector` (pgvector) there: it is supported on RDS, unlike the Windows dev machine.
-- **Files:** EFS mounted at `STORAGE_DIR` works with today's code unchanged. S3 is better long term (lifecycle, versioning, cheaper) but needs a storage adapter that is **not built yet**.
+- **Files:** S3 (set `STORAGE_BACKEND=s3`, see [Storage backends](../operations/storage.md)). The S3 adapter is built and tested against a local S3-compatible fake server, **not against real AWS S3 or LocalStack**. EFS mounted at `STORAGE_DIR` also works with `STORAGE_BACKEND=local`.
 - **Secrets** in Secrets Manager, injected as task environment variables. Nothing secret in images, task definitions or logs. The browser never sees provider keys (already true: the web proxies `/api/*`).
 
 ## Code changes needed before the first deploy
@@ -28,7 +28,7 @@ These are small but real; none is done yet.
 1. **Listen address.** `main.ts` listens on `127.0.0.1` and trusts only a loopback proxy. In a container it must listen on `0.0.0.0` and trust the web task's address range. Add `API_HOST` and `TRUST_PROXY` settings (defaults keep today's behaviour).
 2. **Dockerfiles** for `apps/api` and `apps/web` (multi-stage: `pnpm install --frozen-lockfile`, `pnpm build:packages`, build, then a slim Node 24 runtime image running as a non-root user). Run `prisma migrate deploy` as a one-off ECS task before each release, never at container start.
 3. **pgvector.** Add a migration that creates `vector` columns and an HNSW index next to today's `real[]` column, and a search path that uses `<=>`. Test it against RDS (or any Linux PostgreSQL with pgvector) before switching. See `docs/database/schema.md` (pgvector note) for the shadow-database caveat.
-4. **S3 adapter** (optional if EFS is used): implement the `DocumentStorage` interface over S3 with SSE-KMS, private bucket, no public ACLs, and presigned GETs only if downloads move off the API.
+4. **S3 bucket setup** (the adapter itself is done): private bucket, block all public access, default encryption (SSE-S3 or SSE-KMS), versioning on, a task role limited to `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` on the bucket (or prefix) and `s3:ListBucket` for the health check. Leave `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` unset on AWS so the task role is used.
 5. **Request id from the web proxy.** The API already accepts a well-formed `X-Request-Id`; have the Next.js proxy send one so web and API lines share it.
 
 ## Before more than one API task

@@ -61,4 +61,5 @@ docs/               Architecture, database, API, security, progress
 - [System design, ERD, phased plan](docs/architecture/system-design.md)
 - [Environment audit](docs/architecture/environment-audit.md) and [decisions](docs/architecture/decisions.md)
 - [Database schema](docs/database/schema.md), [API reference](docs/api/api-reference.md), [Security model](docs/security/security-model.md)
+- [Storage backends (local or S3)](docs/operations/storage.md)
 - [Architecture decisions](docs/architecture/ARCHITECTURE_DECISIONS.md), [AWS deployment design](docs/deployment/aws.md), [Operations runbook](docs/operations/runbook.md), [Testing](docs/testing/testing.md)

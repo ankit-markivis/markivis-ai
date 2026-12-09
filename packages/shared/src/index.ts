@@ -751,7 +751,7 @@ export interface AuditLogView {
 export interface SystemHealth {
   database: { ok: boolean; latencyMs: number };
   providers: ProviderStatus[];
-  storage: { ok: boolean };
+  storage: { ok: boolean; backend: 'local' | 's3' };
   last24h: { requests: number; failures: number; failureRate: number };
   documents: { processing: number; failed: number; chunksWithoutEmbedding: number };
 }

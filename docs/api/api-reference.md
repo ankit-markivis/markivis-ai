@@ -180,7 +180,7 @@ All figures are scoped to the caller's organization. Costs are **estimated** fro
 | POST | `/admin/limits` | `models.manage` | `{ scope: ORGANIZATION|USER|DEPARTMENT|PROJECT, targetId? (null USER = default per person), metric: REQUESTS|TOKENS|IMAGES|COST, period: DAY|MONTH, amount }` | `201 UsageLimitView[]`; `409` one limit per target, metric and period |
 | DELETE | `/admin/limits/:id` | `models.manage` | — | `204` |
 | GET | `/analytics/usage?from=&to=&groupBy=` | `analytics.read` | — | `UsageReport` grouped by day, week, month, user, department, project, agent, model, provider or kind (≤366 days, UTC) |
-| GET | `/admin/system` | `analytics.read` | — | `SystemHealth`: database latency, storage, provider credentials present, last-24h failure rate, document backlog |
+| GET | `/admin/system` | `analytics.read` | — | `SystemHealth`: database latency, storage (`ok` and `backend`: local or s3), provider credentials present, last-24h failure rate, document backlog |
 | GET | `/admin/audit?action=&actorId=&from=&to=&cursor=` | `audit.read` | — | `{ items: AuditLogView[], nextCursor }`, 50 per page, newest first; `action` matches a prefix |
 
 Limits are checked before every AI call (chat, Admin AI, image jobs, reviews, model tests). Over a limit the API answers `429` with which limit, the usage and when it resets.

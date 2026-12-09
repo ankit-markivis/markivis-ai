@@ -35,6 +35,20 @@ const envSchema = z.object({
   OPENAI_COMPATIBLE_API_KEY: optionalSecret,
   // Uploaded files. Default: <repo>/storage/documents.
   STORAGE_DIR: z.string().min(1).default(path.resolve(__dirname, '../../../../storage/documents')),
+  // Where files live: "local" (STORAGE_DIR on this machine) or "s3" (AWS S3, or any S3-compatible server such as LocalStack or MinIO).
+  STORAGE_BACKEND: z.enum(['local', 's3']).default('local'),
+  S3_BUCKET: z.string().trim().min(3).optional(),
+  S3_REGION: z.string().trim().min(1).default('us-east-1'),
+  // Only for emulators and compatible servers (e.g. http://localhost:4566). Leave unset for real AWS.
+  S3_ENDPOINT: z.url().optional(),
+  // Optional folder inside the bucket, without slashes at the ends.
+  S3_PREFIX: z.string().trim().regex(/^(?!(.*\/)?\.{1,2}(\/|$))[\w.-]+(\/[\w.-]+)*$/, 'Use letters, digits, ".", "_", "-" and "/" between names').optional(),
+  // Optional: on AWS leave both unset so the task/instance role is used. Emulators accept any value (e.g. "test").
+  S3_ACCESS_KEY_ID: optionalSecret,
+  S3_SECRET_ACCESS_KEY: optionalSecret,
+}).superRefine((v, ctx) => {
+  if (v.STORAGE_BACKEND === 's3' && !v.S3_BUCKET) ctx.addIssue({ code: 'custom', path: ['S3_BUCKET'], message: 'Required when STORAGE_BACKEND=s3' });
+  if (!!v.S3_ACCESS_KEY_ID !== !!v.S3_SECRET_ACCESS_KEY) ctx.addIssue({ code: 'custom', path: ['S3_SECRET_ACCESS_KEY'], message: 'Set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither' });
 });
 
 export type Env = z.infer<typeof envSchema>;

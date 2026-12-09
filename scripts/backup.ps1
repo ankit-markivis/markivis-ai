@@ -23,7 +23,11 @@ try {
 
 $storage = if ($StorageDir) { $StorageDir } else { Get-StorageDir $cfg }
 $files = 0
-if (Test-Path $storage) {
+$s3 = (-not $StorageDir) -and ($cfg['STORAGE_BACKEND'] -eq 's3')
+if ($s3) {
+  # Files live in the S3 bucket, not on this machine: protect them with bucket versioning / replication (see docs/deployment/aws.md).
+  Write-Warning "STORAGE_BACKEND=s3: files are in the bucket and are NOT part of this backup (database only)."
+} elseif (Test-Path $storage) {
   $items = Get-ChildItem $storage -File -Recurse | Where-Object Name -ne '.gitkeep'
   $files = @($items).Count
   if ($files) { Compress-Archive -Path (Join-Path $storage '*') -DestinationPath (Join-Path $dir 'files.zip') -CompressionLevel Optimal }
@@ -33,7 +37,7 @@ $manifest = [ordered]@{
   database = $conn.Db
   createdAt = (Get-Date).ToUniversalTime().ToString('o')
   dump = @{ bytes = (Get-Item (Join-Path $dir 'db.dump')).Length; sha256 = (Get-FileHash (Join-Path $dir 'db.dump') -Algorithm SHA256).Hash }
-  files = @{ count = $files; sha256 = if ($files) { (Get-FileHash (Join-Path $dir 'files.zip') -Algorithm SHA256).Hash } else { $null } }
+  files = @{ backend = $(if ($s3) { 's3' } else { 'local' }); count = $files; sha256 = if ($files) { (Get-FileHash (Join-Path $dir 'files.zip') -Algorithm SHA256).Hash } else { $null } }
   rowCounts = [ordered]@{}
 }
 foreach ($line in $counts) { $k, $v = $line.Split('=', 2); $manifest.rowCounts[$k] = [int64]$v }

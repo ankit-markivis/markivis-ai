@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import {
   BadGatewayException,
   BadRequestException,
@@ -211,7 +210,7 @@ export class CreativeService implements OnModuleInit {
         guidelineVersions = ctx?.versions.map((v) => `${v.title} v${v.version}`) ?? [];
       }
       const fullPrompt = brandText ? `${job.prompt}\n\n${brandText}` : job.prompt;
-      const source = job.source && { bytes: await readFile(this.storage.path(job.source.storageKey)), mimeType: job.source.mimeType };
+      const source = job.source && { bytes: await this.storage.read(job.source.storageKey), mimeType: job.source.mimeType };
 
       const ctx = { organizationId: job.organizationId, userId: job.userId, projectId: job.projectId, agentId: job.agentId, model, kind: 'IMAGE' as const };
       const image = await this.usage.track(
@@ -391,7 +390,7 @@ export class CreativeService implements OnModuleInit {
 
   async file(actor: AuthUser, id: string) {
     const a = await this.visible(actor, id);
-    return { path: this.storage.path(a.storageKey), mimeType: a.mimeType, filename: `${cleanTitle(a.title).replace(/[^\w.-]+/g, '-').slice(0, 60)}.${a.mimeType.split('/')[1]}` };
+    return { stream: await this.storage.stream(a.storageKey), mimeType: a.mimeType, filename: `${cleanTitle(a.title).replace(/[^\w.-]+/g, '-').slice(0, 60)}.${a.mimeType.split('/')[1]}` };
   }
 
   async update(actor: AuthUser, id: string, input: UpdateAssetInput): Promise<AssetView> {
@@ -431,7 +430,7 @@ export class CreativeService implements OnModuleInit {
     if (!this.gateway.isConnected(model.provider)) throw notConnected(model.provider);
     await this.usage.assertWithinLimits(actor, 'REVIEW', a.projectId);
     const ctx = resolve(await this.guidelines.latestLayers(actor.organizationId, a.projectId, []));
-    const bytes = await readFile(this.storage.path(a.storageKey));
+    const bytes = await this.storage.read(a.storageKey);
     const res = await this.usage.track({ organizationId: actor.organizationId, userId: actor.id, projectId: a.projectId, model, kind: 'REVIEW' }, () =>
       this.gateway.chat({
         provider: model.provider,

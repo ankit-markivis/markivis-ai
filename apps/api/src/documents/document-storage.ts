@@ -1,32 +1,22 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import { Inject, Injectable } from '@nestjs/common';
-import { ENV, type Env } from '../config/env';
+import type { Readable } from 'node:stream';
 
-const KEY = /^[0-9a-f-]{36}$/;
+/** Storage keys are random UUIDs made by the server, never derived from a user's file name. */
+export const STORAGE_KEY = /^[0-9a-f-]{36}$/;
 
 /**
- * Files on local disk under STORAGE_DIR, named by a random UUID (never by the user's file name).
- * shortcut: local disk only; add an S3/MinIO class with the same methods when the API runs on more than one machine.
+ * Where uploaded files and generated images live. Every file access in the app goes through this class;
+ * the implementation is chosen by STORAGE_BACKEND (see storage.provider.ts): local disk or S3.
  */
-@Injectable()
-export class DocumentStorage {
-  constructor(@Inject(ENV) private readonly env: Env) {}
-
-  async put(buf: Buffer): Promise<string> {
-    const key = randomUUID();
-    await mkdir(this.env.STORAGE_DIR, { recursive: true });
-    await writeFile(this.path(key), buf, { flag: 'wx' });
-    return key;
-  }
-
-  path(key: string): string {
-    if (!KEY.test(key)) throw new Error('Invalid storage key');
-    return path.join(this.env.STORAGE_DIR, key);
-  }
-
-  remove(key: string): Promise<void> {
-    return rm(this.path(key), { force: true });
-  }
+export abstract class DocumentStorage {
+  abstract readonly backend: 'local' | 's3';
+  /** Saves the bytes under a new random key and returns it. */
+  abstract put(buf: Buffer): Promise<string>;
+  /** The whole file. Throws NotFoundException when it does not exist. */
+  abstract read(key: string): Promise<Buffer>;
+  /** The file as a stream, for downloads. Throws NotFoundException when it does not exist. */
+  abstract stream(key: string): Promise<Readable>;
+  /** Deletes the file; missing files are not an error. */
+  abstract remove(key: string): Promise<void>;
+  /** Whether the storage can be written to right now (for the system health page). */
+  abstract check(): Promise<boolean>;
 }

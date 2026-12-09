@@ -95,7 +95,8 @@ Last updated: 2026-12-09. Branch `feat/phases-7-9` (not pushed). Baseline audit:
 - Backup (`scripts\backup.ps1`) and verified restore (`scripts\restore.ps1 -Verify`), tested on the dev database.
 - Security review of the new code with fixes: [security-review-2026-12-09](../security/security-review-2026-12-09.md).
 - AWS deployment design, operations runbook, testing guide: [aws.md](../deployment/aws.md), [runbook.md](../operations/runbook.md), [testing.md](../testing/testing.md).
-- Not done: Dockerfiles and container build (Docker is excluded on this machine), S3 storage adapter, pgvector search path (blocked here), any AWS provisioning.
+- File storage backends: `STORAGE_BACKEND=local|s3` (S3 or any S3-compatible server such as LocalStack or MinIO), one-time `pnpm --filter @companyai/api storage:copy`, tested through the whole API against a fake S3 server. Not tested against real AWS S3 or LocalStack (no account, no Docker on this machine).
+- Not done: Dockerfiles and container build (Docker is excluded on this machine), pgvector search path (blocked here), any AWS provisioning.
 
 **Product improvements**
 
@@ -103,7 +104,7 @@ Last updated: 2026-12-09. Branch `feat/phases-7-9` (not pushed). Baseline audit:
 - Retrieval: the prompt separates document facts (cited as [n]) from general knowledge; invented source numbers are never turned into citations (tested).
 - Fixed: `%` and `_` in search boxes matched everything (Prisma passes LIKE wildcards); now escaped in chat search, audit filter and Admin AI user lookup.
 
-**Tests (all passing, 2026-12-09):** API unit 71, API integration 125 (real PostgreSQL, scripted model), web unit 11, Playwright E2E 20 (installed Chrome, local fake model including images).
+**Tests (all passing, 2026-12-09):** API unit 71, API integration 136 (real PostgreSQL, scripted model), web unit 11, Playwright E2E 20 (installed Chrome, local fake model including images).
 
 ## Pending
 
@@ -111,7 +112,7 @@ Last updated: 2026-12-09. Branch `feat/phases-7-9` (not pushed). Baseline audit:
 - Phase 5 live check: with `HF_TOKEN` set, register a chat model, make it the chat default, and send a message in Chat.
 - Phase 6 live check: with `HF_TOKEN` set, add a model with the Embeddings capability (e.g. a sentence-transformers model), press Test, and watch documents turn "Searchable (keyword and meaning)".
 - Live provider checks for OpenAI, Anthropic, Gemini and image models once keys exist (each: add key, register a model, Test).
-- Phase 9 remainder: Dockerfiles, API listen-address settings for containers, pgvector migration and search path (test on Linux PostgreSQL), optional S3 adapter, web proxy sending `X-Request-Id`.
+- Phase 9 remainder: Dockerfiles, API listen-address settings for containers, pgvector migration and search path (test on Linux PostgreSQL), web proxy sending `X-Request-Id`. Verify the S3 backend once against LocalStack or a real bucket.
 - Agent runs: usage per agent is tracked and limited through the usage tables and the Usage page; a dedicated run history with step-by-step traces and retries is not built.
 - AWS Bedrock adapter; marketing integrations (architecture only, not started).
 

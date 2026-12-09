@@ -18,7 +18,7 @@ import { AuthController } from './auth/auth.controller';
 import { ChatController } from './chat/chat.controller';
 import { ChatService } from './chat/chat.service';
 import { DocumentSearch } from './documents/document-search';
-import { DocumentStorage } from './documents/document-storage';
+import { storageProvider } from './documents/storage.provider';
 import { DocumentsController } from './documents/documents.controller';
 import { DocumentsService } from './documents/documents.service';
 import { AuthGuard } from './auth/auth.guard';
@@ -57,7 +57,7 @@ import { UsersService } from './users/users.service';
     AdminAiService,
     GuidelinesService,
     ChatService,
-    DocumentStorage,
+    storageProvider,
     DocumentSearch,
     DocumentsService,
     { provide: APP_GUARD, useClass: AuthGuard },

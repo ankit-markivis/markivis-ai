@@ -225,6 +225,8 @@ export class CreativeService implements OnModuleInit {
       );
       const info = imageInfo(image.bytes);
       if (!info) throw new BadGatewayException('The model returned an image we cannot read');
+      // Same limits as uploads: a misbehaving provider must not fill the disk.
+      if (image.bytes.length > MAX_IMAGE_BYTES || info.width > 8192 || info.height > 8192) throw new BadGatewayException('The model returned an image larger than allowed');
       const key = await this.storage.put(image.bytes);
       try {
         await this.prisma.db.$transaction(async (tx) => {

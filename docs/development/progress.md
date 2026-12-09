@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-03.
+Last updated: 2026-12-09. Branch `feat/phases-7-9` (not pushed). Baseline audit: [audit-2026-12-09](audit-2026-12-09.md); decisions: [ARCHITECTURE_DECISIONS](../architecture/ARCHITECTURE_DECISIONS.md).
 
 ## Completed
 
@@ -67,20 +67,62 @@ Last updated: 2026-12-03.
 - Cross-project leakage suite (`test/documents.int-spec.ts`): other members, projects and organizations, lost membership, shared agents, deleted documents, vectors.
 - Not in this phase: OCR for scanned PDFs, document versions, company/department libraries, pgvector + HNSW (server, Phase 9), live check of the HF embedding route.
 
-**Tests (all passing):** API unit 40, API integration 92 (real PostgreSQL, scripted model), web unit 5, Playwright E2E 14 (installed Chrome, local fake model).
+**Provider abstraction (2026-12-09)**
+
+- `ModelGateway` routes per model to adapters: Hugging Face router, OpenAI, Anthropic (official SDK), Gemini (OpenAI-compatible endpoint) and any OpenAI-compatible server (local or self-hosted). Keys per provider in `.env`; the Models page shows which providers have credentials.
+- Timeouts, retries with backoff (network errors, 408/425/429/5xx, `Retry-After` honoured, capped), and one error vocabulary (bad key → 503, rate limit → 429, unknown model → 502, timeout → 504). No silent fallback to another model.
+- Images as chat input (vision), embeddings, text-to-image and image-to-image where the provider supports them. Capabilities a provider lacks are refused when a model is registered.
+- Not done: AWS Bedrock adapter; live calls to any provider (no credentials).
+
+**Phase 8 — Usage, pricing, limits, analytics**
+
+- Every AI call (chat, Admin AI, embeddings, images, reviews, model tests) records a `usage_events` row: who, project, agent, model, provider, tokens, images, latency, outcome, estimated cost. Append-only.
+- Price list per model with effective dates (immutable rows); costs labelled "estimated" everywhere.
+- Limits per organization, person (default and per person), department and project; requests, tokens, images or estimated cost; per day or month (UTC). Checked in the API before each call; 429 with a clear message.
+- Per-model role access (`allowedRoles`).
+- Web: **Usage** (stat tiles, per-day chart with table view, breakdown by person, department, project, agent, model, provider or kind, system health), **Limits**, **Audit log** viewer, pricing and role access on **Models**.
+
+**Phase 7 — Creative Studio**
+
+- Generate, edit and make variations of images in a project; aspect ratios; brand guidelines (visual rules) and campaign brief added to the prompt and recorded with the image; jobs with status, cancel, 2 active per user, 240 s timeout, restart-safe.
+- Versioned library per project (originals never change): search, tags, archive, upload, download, delete; attribution (model, prompt, brand context, creator).
+- AI creative review with a vision model: scores, strengths, issues, suggestions, with a disclaimer.
+- Agents with the image tool propose images in chat; nothing runs until the user approves, and then it runs with the user's permissions and limits.
+
+**Phase 9 — Production readiness (partial)**
+
+- Structured JSON logs with request ids, no content, and secret redaction as a safety net.
+- Backup (`scripts\backup.ps1`) and verified restore (`scripts\restore.ps1 -Verify`), tested on the dev database.
+- Security review of the new code with fixes: [security-review-2026-12-09](../security/security-review-2026-12-09.md).
+- AWS deployment design, operations runbook, testing guide: [aws.md](../deployment/aws.md), [runbook.md](../operations/runbook.md), [testing.md](../testing/testing.md).
+- Not done: Dockerfiles and container build (Docker is excluded on this machine), S3 storage adapter, pgvector search path (blocked here), any AWS provisioning.
+
+**Product improvements**
+
+- Chat: Markdown answers rendered safely (code blocks with copy, tables, lists), copy answer, good/bad rating, "Ask again", conversation search over titles and message text.
+- Retrieval: the prompt separates document facts (cited as [n]) from general knowledge; invented source numbers are never turned into citations (tested).
+- Fixed: `%` and `_` in search boxes matched everything (Prisma passes LIKE wildcards); now escaped in chat search, audit filter and Admin AI user lookup.
+
+**Tests (all passing, 2026-12-09):** API unit 71, API integration 125 (real PostgreSQL, scripted model), web unit 11, Playwright E2E 20 (installed Chrome, local fake model including images).
 
 ## Pending
 
 - Phase 3 live check: add `HF_TOKEN`, register a tool-calling model under Models, press Test, then try a lookup and a confirmed change.
 - Phase 5 live check: with `HF_TOKEN` set, register a chat model, make it the chat default, and send a message in Chat.
 - Phase 6 live check: with `HF_TOKEN` set, add a model with the Embeddings capability (e.g. a sentence-transformers model), press Test, and watch documents turn "Searchable (keyword and meaning)".
-- Phases 7–9 — Creative Studio, analytics, production readiness.
+- Live provider checks for OpenAI, Anthropic, Gemini and image models once keys exist (each: add key, register a model, Test).
+- Phase 9 remainder: Dockerfiles, API listen-address settings for containers, pgvector migration and search path (test on Linux PostgreSQL), optional S3 adapter, web proxy sending `X-Request-Id`.
+- Agent runs: usage per agent is tracked and limited through the usage tables and the Usage page; a dedicated run history with step-by-step traces and retries is not built.
+- AWS Bedrock adapter; marketing integrations (architecture only, not started).
 
 ## Blocked / decisions needed
 
 | Item | Blocks | Needed from you |
 |---|---|---|
-| No `HF_TOKEN` | Live use of Phases 3, 5 and 6 (built and tested with a scripted model; document keyword search already works) | Fine-grained Hugging Face token with "Make calls to Inference Providers", added to `.env` |
+| No `HF_TOKEN` | Live use of Phases 3, 5, 6 and 7 (built and tested with a scripted model; document keyword search already works) | Fine-grained Hugging Face token with "Make calls to Inference Providers", added to `.env` |
+| No OpenAI / Anthropic / Gemini keys | Live use of those providers (adapters tested against a local fake server only) | Keys in `.env` if you want those providers |
+| pgvector blocked by Smart App Control; Docker excluded on this machine | Vector index search and container builds | Nothing on this laptop; test on a Linux server or RDS |
+| Push / PR | Branch `feat/phases-7-9` is local only | Your go-ahead to push |
 
 ## Notes
 

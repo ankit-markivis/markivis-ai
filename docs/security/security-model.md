@@ -70,12 +70,31 @@ Scope: what is enforced as of Phase 1, and the rules later phases must keep. Thr
 - **Documents are data.** Retrieved excerpts go last in the system message, below platform rules, guidelines, agent and task instructions, inside `<document>` fences that the text cannot close or imitate, with an instruction never to follow instructions inside them. They cannot change permissions or tools.
 - **What reaches the provider.** Excerpts matching a project chat message (up to 5) and, once an embedding model is set up, the text of every chunk (for embeddings). Citations stored on messages hold ids, titles and locations only. Audit rows (`document.uploaded / deleted`) hold ids, type and size only.
 
+## Creative Studio (Phase 7)
+
+- Every asset and job belongs to a project; access goes through `ProjectAccessService`, and other projects' assets are `404`.
+- Uploads and provider results are checked by content (PNG / JPEG / WebP magic bytes and dimensions), 15 MB cap. Image URLs returned by a provider are never fetched (SSRF); only inline image bytes are accepted.
+- Agents never generate images on their own: the `generate_image` tool only stores a proposal. The user approves it, and the job runs with the **user's** permissions and limits. Decisions are audited.
+- AI creative reviews are advice: the response carries a disclaimer and the prompt fences brand guidelines as data.
+
+## Usage, limits and audit (Phase 8)
+
+- Limits are enforced in the API before each AI call; the UI only displays them. Usage rows and prices are append-only (DB triggers), so cost history cannot be rewritten.
+- Costs are labelled "estimated" everywhere: they come from the admin's price list, not provider invoices.
+- The audit viewer is read-only; `audit_logs` stays append-only.
+
+## Logging (Phase 9)
+
+- Production logs are JSON lines with `requestId`, level, context and message; requests log method, path (no query), status and duration only.
+- Code never logs prompts, document text, cookies or tokens. As a safety net the logger masks values that look like provider keys, bearer tokens, `password=`/`token=` pairs and database URL passwords.
+
 ## Rules for later phases (from the spec)
 
 
 ## Known limits
 
-- Rate limits, sessions' touch throttling, chat Stop and embedding backfill are per process (single API instance).
+- Rate limits, sessions' touch throttling, chat Stop, embedding backfill and image jobs are per process (single API instance).
+- User-input text filters (`contains` / `startsWith`) must go through `escapeLike()`: Prisma passes `%` and `_` through.
 - No OCR: scanned PDFs are stored as FAILED ("No text found"). No malware scanning of uploads (files are never executed or rendered inline).
 - No MFA/SSO yet; the portal's Google OIDC code can be ported if wanted.
 - `script-src 'unsafe-inline'` until per-request nonces are added.

@@ -8,6 +8,7 @@ describe('redact', () => {
     ['{"password":"hunter2hunter2","ok":1}', '{"password":"[redacted]","ok":1}'],
     ['postgresql://app:s3cret@db:5432/x', 'postgresql://app:[redacted]@db:5432/x'],
     ['GET /creative/jobs 200 12ms', 'GET /creative/jobs 200 12ms'],
+    ['{"message":"{\\"token\\":\\"abc123\\"}"}', '{"message":"{\\"token\\":\\"[redacted]\\"}"}'], // inside a JSON log line
   ])('%s', (input, out) => expect(redact(input)).toBe(out));
 });
 

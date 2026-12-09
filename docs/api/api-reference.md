@@ -1,5 +1,7 @@
 # API Reference
 
+Every response carries `X-Request-Id` (the web proxy's id when it sent a valid one); API logs use the same id.
+
 Base URL from the browser: `/api` (proxied by Next.js). Directly: `http://127.0.0.1:3001`. JSON only; bodies up to 100 KB.
 
 Common rules:
@@ -90,8 +92,9 @@ Precedence (strongest first): platform rules (code) > company > project > depart
 | Method | Path | Body | Result |
 |---|---|---|---|
 | GET | `/models` | — | `AiModelView[]` of the caller's organization |
-| POST | `/models` | `{ modelId: "org/model[:provider]", label, capabilities[] }` | `201 AiModelView`; `409` already registered |
-| PATCH | `/models/:id` | any of `{ label, capabilities, enabled, isAdminAi, isChatDefault }` | `200`; setting `isAdminAi` / `isChatDefault` clears it on the previous model. `400` if the Admin AI model would be disabled or lack TOOLS, or the chat default would be disabled or lack CHAT |
+| GET | `/models/providers` | — | `ProviderStatus[]`: `{ id, label, configured, capabilities[] }` per provider (huggingface, openai, anthropic, gemini, openai_compatible). `configured` means credentials are set, not that they work |
+| POST | `/models` | `{ provider (default huggingface), modelId, label, capabilities[] }` | `201 AiModelView`; `409` already registered; `400` a capability the provider does not support |
+| PATCH | `/models/:id` | any of `{ label, capabilities, enabled, isAdminAi, isChatDefault, allowedRoles[] }` (empty `allowedRoles` = every role) | `200`; setting `isAdminAi` / `isChatDefault` clears it on the previous model. `400` if the Admin AI model would be disabled or lack TOOLS, or the chat default would be disabled or lack CHAT |
 | DELETE | `/models/:id` | — | `204` |
 | POST | `/models/:id/test` | — | `200 { ok, reply }` after one tiny request through the gateway (embedding-only models reply "embedding with N dimensions"); `503` no token, `502` provider error |
 
@@ -127,6 +130,9 @@ A conversation belongs to the user who created it; anyone else gets `404`. A pro
 | DELETE | `/chat/conversations/:id` | — | `204` (soft delete) |
 | POST | `/chat/conversations/:id/context/refresh` | — | `200 ConversationDetail`, pinned to the latest published versions |
 | POST | `/chat/conversations/:id/messages` | `{ content (1–8000) }` | **`text/event-stream`**: `data: {"type":"start",userMessage,assistantMessageId}`, `{"type":"delta",text}`…, optional `{"type":"error",message}`, then `{"type":"done",message}`. Errors before streaming are JSON: `403` agent no longer shared, `409` no model / an answer is still being written, `429` over 30 messages a minute, `503` not connected |
+| GET | `/chat/conversations?q=` | — | Search (≤200 characters): own conversations whose title or any message contains `q` (case-insensitive; `%` and `_` are literal) |
+| PUT | `/chat/conversations/:id/messages/:messageId/feedback` | `{ rating: up|down|null }` | `200 ChatMessageView`. Own conversation, assistant answers only; others `404` |
+| POST | `/chat/conversations/:id/messages/:messageId/proposal` | `{ decision: approve|reject }` | `200 ChatMessageView`. Approving an agent's image proposal needs `creative.use` and a project chat, and starts a Creative Studio job with the **user's** permissions. `409` already decided |
 | POST | `/chat/conversations/:id/stop` | — | `200 ConversationDetail` once the answer in progress is stopped and saved (status `STOPPED`). Closing the stream connection also stops it |
 
 ## Documents (project access)
@@ -142,6 +148,42 @@ Every route returns `404` unless the caller can access the document's project.
 | DELETE | `/documents/:id` | uploader or project admin | — | `204`; `403` for other members |
 
 Search: PostgreSQL full-text search (any query word, ranked) merged with vector similarity by reciprocal rank fusion when the organization has an enabled model with the `EMBEDDING` capability (the oldest one is used). Chunks are embedded in the background after uploads and searches. Project chats (and agents with the project document search tool) send the top 5 excerpts with each message; `ChatMessageView.citations` lists the ones the answer cites as `[n]`.
+
+## Creative Studio (`creative.use`)
+
+Everything is project-scoped: a project the caller cannot access is `404`. Jobs run in the API process with a durable row each; a restart marks unfinished jobs FAILED. At most 2 active jobs per user; a job times out after 240 s.
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/creative/models` | — | `CreativeModelOption[]`: enabled IMAGE and VISION models the caller's role may use |
+| POST | `/creative/jobs` | `{ projectId, prompt (3–2000), negativePrompt?, aspectRatio, modelId?, seed?, title?, brand: { guidelines, campaign? } }` | `202 CreativeJobView`. `429` over a limit or 2 active jobs; `409` no image model |
+| GET | `/creative/jobs` / `/creative/jobs/:id` | — | Own jobs, newest first / one job |
+| POST | `/creative/jobs/:id/cancel` | — | `200 CreativeJobView` (CANCELLED) |
+| GET | `/creative/assets?projectId=&kind=&tag=&q=&archived=&cursor=` | — | `{ items: AssetView[], nextCursor }`; `q` is full-text over title and prompt |
+| GET | `/creative/assets/:id` | — | `AssetDetail` with attribution (model, prompt, brand context, creator), versions and the latest review |
+| POST | `/projects/:projectId/creative/assets` | multipart `file` (PNG, JPEG or WebP by content, ≤15 MB) | `201 AssetDetail` |
+| GET | `/creative/assets/:id/file[?download=1]` | — | The image (`nosniff`, private cache) |
+| POST | `/creative/assets/:id/edits` | `{ kind: EDIT|VARIATION, prompt?, strength 0.1–1, modelId?, brand }` | `202 CreativeJobView`; the result is a new version, the original never changes |
+| POST | `/creative/assets/:id/review` | `{ modelId? }` | `200 AssetDetail` with `review` (scores 1–5, strengths, issues, suggestions, disclaimer). Needs a VISION model |
+| PATCH | `/creative/assets/:id` | any of `{ title, tags[], archived }` | Creator, project admin or `projects.manage` |
+| DELETE | `/creative/assets/:id` | — | `204`; soft-deletes the row and removes the file; other versions stay |
+
+## Usage, limits, analytics and audit
+
+All figures are scoped to the caller's organization. Costs are **estimated** from the model price list at the time of each call.
+
+| Method | Path | Permission | Body | Result |
+|---|---|---|---|---|
+| GET | `/models/:id/prices` | `models.manage` | — | `ModelPriceView[]`, newest first, `active` marks the current one |
+| POST | `/models/:id/prices` | `models.manage` | `{ inputPerMillion, outputPerMillion, perImage, currency, effectiveFrom? }` | `201 ModelPriceView[]`. Prices are never edited: a change is a new row |
+| GET | `/admin/limits` | `models.manage` | — | `UsageLimitView[]` with usage so far and reset time |
+| POST | `/admin/limits` | `models.manage` | `{ scope: ORGANIZATION|USER|DEPARTMENT|PROJECT, targetId? (null USER = default per person), metric: REQUESTS|TOKENS|IMAGES|COST, period: DAY|MONTH, amount }` | `201 UsageLimitView[]`; `409` one limit per target, metric and period |
+| DELETE | `/admin/limits/:id` | `models.manage` | — | `204` |
+| GET | `/analytics/usage?from=&to=&groupBy=` | `analytics.read` | — | `UsageReport` grouped by day, week, month, user, department, project, agent, model, provider or kind (≤366 days, UTC) |
+| GET | `/admin/system` | `analytics.read` | — | `SystemHealth`: database latency, storage, provider credentials present, last-24h failure rate, document backlog |
+| GET | `/admin/audit?action=&actorId=&from=&to=&cursor=` | `audit.read` | — | `{ items: AuditLogView[], nextCursor }`, 50 per page, newest first; `action` matches a prefix |
+
+Limits are checked before every AI call (chat, Admin AI, image jobs, reviews, model tests). Over a limit the API answers `429` with which limit, the usage and when it resets.
 
 ## Health (public)
 

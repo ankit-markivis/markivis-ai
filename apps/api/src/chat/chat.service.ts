@@ -343,22 +343,32 @@ export class ChatService {
     const p = m?.proposal as ChatProposal | null | undefined;
     if (!m || !p) throw new NotFoundException('Proposal not found');
     if (decision === 'approve' && (!actor.permissions.includes('creative.use') || !c.projectId)) throw new ForbiddenException('You need Creative Studio access in a project chat to create images');
-    // Claim the decision atomically: a second click (or tab) gets 409.
-    const claimed = await this.prisma.db.chatMessage.updateMany({
-      where: { id: messageId, proposal: { path: ['status'], equals: 'PENDING' } },
-      data: { proposal: { ...p, status: decision === 'approve' ? 'APPROVED' : 'REJECTED' } },
+    const target = { type: 'chat_message', id: messageId };
+    // Claim the decision atomically (a second click or tab gets 409), audited in the same transaction.
+    await this.prisma.db.$transaction(async (tx) => {
+      const claimed = await tx.chatMessage.updateMany({
+        where: { id: messageId, proposal: { path: ['status'], equals: 'PENDING' } },
+        data: { proposal: { ...p, status: decision === 'approve' ? 'APPROVED' : 'REJECTED' } },
+      });
+      if (!claimed.count) throw new ConflictException('This proposal was already decided');
+      await this.audit.log({ action: `chat.proposal_${decision === 'approve' ? 'approved' : 'rejected'}`, actor, target, detail: { conversationId: id, tool: p.tool } }, tx);
     });
-    if (!claimed.count) throw new ConflictException('This proposal was already decided');
     if (decision === 'approve') {
       try {
         const job = await this.creative.generate(actor, { projectId: c.projectId!, modelId: null, prompt: p.prompt, negativePrompt: null, aspectRatio: p.aspectRatio, brand: { guidelines: true, campaign: null }, title: null }, c.agentId);
         await this.prisma.db.chatMessage.update({ where: { id: messageId }, data: { proposal: { ...p, status: 'APPROVED', jobId: job.id } } });
       } catch (e) {
-        await this.prisma.db.chatMessage.update({ where: { id: messageId }, data: { proposal: { ...p, status: 'PENDING' } } });
+        // The job did not start (limit, no model…): reopen the proposal so the user can try again. Only an approval without a job is reopened.
+        await this.prisma.db.$transaction(async (tx) => {
+          const reopened = await tx.chatMessage.updateMany({
+            where: { id: messageId, AND: [{ proposal: { path: ['status'], equals: 'APPROVED' } }, { proposal: { path: ['jobId'], equals: Prisma.AnyNull } }] },
+            data: { proposal: { ...p, status: 'PENDING' } },
+          });
+          if (reopened.count) await this.audit.log({ action: 'chat.proposal_reopened', actor, target, detail: { conversationId: id, tool: p.tool } }, tx);
+        });
         throw e;
       }
     }
-    await this.audit.log({ action: `chat.proposal_${decision === 'approve' ? 'approved' : 'rejected'}`, actor, target: { type: 'chat_message', id: messageId }, detail: { conversationId: id, tool: p.tool } });
     return messageView(await this.prisma.db.chatMessage.findUniqueOrThrow({ where: { id: messageId } }));
   }
 

@@ -6,7 +6,7 @@ export const requestContext = new AsyncLocalStorage<{ requestId: string }>();
 
 const SECRET_PATTERNS: [RegExp, string][] = [
   [/\b(hf_|sk-|sk-ant-|AIza)[A-Za-z0-9_-]{10,}/g, '[redacted]'],
-  [/((?:api[_-]?key|token|password|secret|authorization|cookie)["']?\s*[:=]\s*["']?)(?:(?:Bearer|Basic)\s+)?[^\s"',}]+/gi, '$1[redacted]'],
+  [/((?:api[_-]?key|token|password|secret|authorization|cookie)\\?["']?\s*[:=]\s*\\?["']?)(?:(?:Bearer|Basic)\s+)?[^\s"',}\\]+/gi, '$1[redacted]'],
   [/\b(Bearer|Basic)\s+(?!\[redacted\])[^\s"',]+/gi, '$1 [redacted]'],
   [/(postgres(?:ql)?:\/\/[^:/\s]+:)[^@\s]+@/gi, '$1[redacted]@'],
 ];

@@ -109,6 +109,24 @@ Project-level rights come from `project_members` (see the security model): `proj
 
 Deleting a document soft-deletes the row, hard-deletes its chunks and removes the file.
 
+## Phase 8 tables (migrations `usage_limits`, `usage_guards`, `restore_usage_indexes`)
+
+| Table | Purpose | Key constraints |
+|---|---|---|
+| `usage_events` | One row per AI call: organization, user, department, project, agent, model, provider, kind (CHAT, ADMIN_AI, EMBEDDING, IMAGE, REVIEW, MODEL_TEST), outcome, tokens, images, latency, `estimated_cost` + currency (computed at record time from the active price), error code (never the message) | **Append-only trigger** (the only allowed change is FK SET NULL from a cascade); CHECKs on non-negative numbers; index `usage_events_org_kind_created` |
+| `model_prices` | Effective-dated prices per model: input/output per million tokens, per image, currency | Immutable rows (trigger); a price change is a new row |
+| `usage_limits` | Caps: scope ORGANIZATION / USER / DEPARTMENT / PROJECT, `target_id` (null USER = default per person), metric REQUESTS / TOKENS / IMAGES / COST, period DAY / MONTH, amount | Unique `(organization_id, scope, target_id, metric, period)` **NULLS NOT DISTINCT** (hand-written index `usage_limits_one_per_target`: Prisma cannot model it and emits a DROP for it in every new migration; delete that line) |
+| `ai_models.provider`, `ai_models.allowed_roles` | Provider per model; role keys allowed to use it (empty = every role) | — |
+
+## Phase 7 tables (migrations `creative_studio`, `chat_feedback`)
+
+| Table | Purpose | Key constraints |
+|---|---|---|
+| `creative_assets` | One image in a project library: kind GENERATED / EDITED / VARIATION / UPLOADED, `storage_key`, mime type, size, width, height, sha256, title, prompt, params (brand context, guideline versions), model, tags, latest `review` (JSON), version chain `parent_id` / `root_id` / `version`, `archived`, `deleted_at` | Composite FKs through organization and project; CHECKs on size and dimensions; partial library index on live assets; **GIN full-text index on title and prompt** |
+| `creative_jobs` | Durable job row per request: kind, status QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELLED, prompt, params, model, source and result asset, error, timestamps | Jobs still QUEUED or RUNNING at startup are marked FAILED (the runner is in-process) |
+| `chat_messages.proposal` | JSON: an action an agent proposed (`generate_image`), with PENDING / APPROVED / REJECTED and the job id | Decided once (atomic claim) |
+| `chat_messages.feedback` | UP / DOWN rating of an answer by the conversation owner | — |
+
 ## pgvector note (server)
 
 On Windows dev, vectors are `real[]` ranked in SQL (D10). On the Linux server they move to a pgvector column with an HNSW index. `vector` is not a trusted extension, so only the superuser can create it, and Prisma's shadow database will not have it. Vector migrations will need `shadowDatabaseUrl` pointing at a superuser-prepared shadow DB, or hand-applied SQL.

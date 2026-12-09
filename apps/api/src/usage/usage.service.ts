@@ -117,7 +117,8 @@ export class UsageService {
       if (used.gte(l.amount)) {
         const fmt = (d: Prisma.Decimal) => (l.metric === 'COST' ? d.toFixed(2) : d.toFixed(0));
         throw new HttpException(
-          `${SCOPE_LABEL[l.scope]} ${l.period === 'DAY' ? 'daily' : 'monthly'} ${METRIC_LABEL[l.metric]} limit is reached (${fmt(used)} of ${fmt(l.amount)}). It resets ${resets.toISOString()}.`,
+          // Figures only for the person's own limit: shared limits would reveal other people's usage.
+          `${SCOPE_LABEL[l.scope]} ${l.period === 'DAY' ? 'daily' : 'monthly'} ${METRIC_LABEL[l.metric]} limit is reached${l.scope === 'USER' ? ` (${fmt(used)} of ${fmt(l.amount)})` : ''}. It resets ${resets.toISOString()}.`,
           HttpStatus.TOO_MANY_REQUESTS,
         );
       }

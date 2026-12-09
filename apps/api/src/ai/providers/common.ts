@@ -1,6 +1,7 @@
 import { BadGatewayException, GatewayTimeoutException, HttpException, HttpStatus, ServiceUnavailableException } from '@nestjs/common';
 import { PROVIDER_LABEL, type ModelProvider } from '@companyai/shared';
 import type { ChatRequest, ChatResult, ImageRequest, ImageResult, StreamChunk } from '../model-gateway';
+import { redact } from '../../http/logger';
 
 /** One provider's wire protocol. Errors leave adapters already normalized (see providerError). */
 export interface ProviderAdapter {
@@ -21,11 +22,14 @@ export function unsupported(provider: string, what: string) {
   return new BadGatewayException(`${label(provider)} models cannot ${what} here`);
 }
 
-/** Maps an upstream failure to one of a few app errors. Provider messages are trimmed and never include credentials (we never send them back). */
+/**
+ * Maps an upstream failure to one of a few app errors. Users see these messages, so provider text is trimmed and
+ * redacted, and auth failures carry none at all (providers echo part of a rejected key there).
+ */
 export function providerError(provider: string, status: number, detail?: string): HttpException {
   const who = label(provider);
-  const msg = detail ? `: ${detail.replace(/\s+/g, ' ').slice(0, 200)}` : '';
-  if (status === 401 || status === 403) return new ServiceUnavailableException(`${who} rejected the server's credentials${msg}`);
+  const msg = detail ? `: ${redact(detail.replace(/\s+/g, ' ')).slice(0, 200)}` : '';
+  if (status === 401 || status === 403) return new ServiceUnavailableException(`${who} rejected the server's credentials`);
   if (status === 429) return new HttpException(`${who} is rate limiting requests. Try again shortly${msg}`, HttpStatus.TOO_MANY_REQUESTS);
   if (status === 404) return new BadGatewayException(`${who} does not know this model${msg}`);
   if (status === 408 || status === 504) return new GatewayTimeoutException(`${who} took too long to answer`);

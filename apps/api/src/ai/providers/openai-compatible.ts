@@ -118,9 +118,9 @@ export class OpenAiCompatibleProvider implements ProviderAdapter {
       form.append('prompt', req.prompt);
       form.append('size', size);
       form.append('image', new Blob([new Uint8Array(req.source.bytes)], { type: req.source.mimeType }), `source.${req.source.mimeType.split('/')[1]}`);
-      res = await postWithRetry(this.cfg.id, `${this.cfg.baseUrl}/images/edits`, { headers: this.headers(false), body: form }, { signal, timeoutMs: 240_000, retries: 1 });
+      res = await postWithRetry(this.cfg.id, `${this.cfg.baseUrl}/images/edits`, { headers: this.headers(false), body: form }, { signal, timeoutMs: 240_000, retries: 0 });
     } else {
-      res = await this.post('/images/generations', { model: req.modelId, prompt: req.prompt, size, n: 1 }, { signal, timeoutMs: 240_000, retries: 1 });
+      res = await this.post('/images/generations', { model: req.modelId, prompt: req.prompt, size, n: 1 }, { signal, timeoutMs: 240_000, retries: 0 });
     }
     const body = (await res.json().catch(() => null)) as { data?: { b64_json?: string }[] } | null;
     const b64 = body?.data?.[0]?.b64_json;
@@ -140,7 +140,7 @@ export class OpenAiCompatibleProvider implements ProviderAdapter {
     const body = req.source
       ? { inputs: req.source.bytes.toString('base64'), parameters: { ...parameters, prompt: req.prompt, strength: req.strength ?? 0.6 } }
       : { inputs: req.prompt, parameters };
-    const res = await this.post(`/${req.modelId.split(':')[0]}`, body, { signal, timeoutMs: 240_000, retries: 1 }, this.cfg.inferenceBaseUrl);
+    const res = await this.post(`/${req.modelId.split(':')[0]}`, body, { signal, timeoutMs: 240_000, retries: 0 }, this.cfg.inferenceBaseUrl);
     const type = res.headers.get('content-type') ?? '';
     if (!type.startsWith('image/')) throw new BadGatewayException('The image model returned no image');
     return { bytes: Buffer.from(await res.arrayBuffer()), mimeType: type.split(';')[0] };

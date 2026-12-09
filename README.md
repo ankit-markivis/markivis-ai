@@ -2,7 +2,7 @@
 
 Internal, multi-user, multi-project AI workspace for the agency: project-aware chat, guideline engine, RAG, Creative Studio and a Super Admin AI control plane. Runs natively on Windows 11 (no Docker, no WSL); designed to move to a private Linux server later.
 
-**Status:** Phase 1 (foundation) complete. See [docs/development/progress.md](docs/development/progress.md).
+**Status:** Phases 1–8 built and tested; Phase 9 partly done (logs, backups, AWS design). No live AI provider has been tested yet (no keys on the dev machine). See [docs/development/progress.md](docs/development/progress.md).
 
 ## Requirements (already on the dev machine)
 
@@ -47,12 +47,11 @@ Test commands refuse to run against any database whose name does not end in `_te
 ## Layout
 
 ```
-apps/api            NestJS 11 API (auth, users, audit, health)
-apps/web            Next.js 16, React 19, Tailwind 4, shadcn-style components, lucide
-apps/ingestion      FastAPI document ingestion (Phase 6)
+apps/api            NestJS 11 API: auth, projects, agents, guidelines, chat, documents/RAG, Creative Studio, usage, audit
+apps/web            Next.js 16, React 19, Tailwind 4, lucide
 packages/shared     Roles, permissions, Zod schemas shared by web and API
 packages/database   Prisma 7 schema, migrations, client factory
-scripts/            Windows PowerShell scripts (db-setup.ps1)
+scripts/            PowerShell: db-setup.ps1, backup.ps1, restore.ps1
 storage/            Local private file storage (git-ignored)
 docs/               Architecture, database, API, security, progress
 ```
@@ -62,3 +61,4 @@ docs/               Architecture, database, API, security, progress
 - [System design, ERD, phased plan](docs/architecture/system-design.md)
 - [Environment audit](docs/architecture/environment-audit.md) and [decisions](docs/architecture/decisions.md)
 - [Database schema](docs/database/schema.md), [API reference](docs/api/api-reference.md), [Security model](docs/security/security-model.md)
+- [Architecture decisions](docs/architecture/ARCHITECTURE_DECISIONS.md), [AWS deployment design](docs/deployment/aws.md), [Operations runbook](docs/operations/runbook.md), [Testing](docs/testing/testing.md)

@@ -76,7 +76,7 @@ test.describe.serial('creative studio and admin insights', () => {
     await page.goto('/studio');
     await page.getByRole('textbox', { name: 'Prompt', exact: true }).fill('One more image please');
     await page.getByRole('button', { name: 'Generate', exact: true }).click();
-    await expect(page.getByText(/daily image limit is reached \(2 of 2\)/)).toBeVisible();
+    await expect(page.getByText(/daily image limit is reached\. It resets/)).toBeVisible();
 
     await page.goto('/admin/limits');
     await page.getByRole('button', { name: /Delete limit for/ }).click();

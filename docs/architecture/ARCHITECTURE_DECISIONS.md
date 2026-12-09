@@ -66,7 +66,15 @@ The model registry stores provider + model id + capabilities. A model is offered
 
 **Trade-offs.** No built-in graph visualizer or checkpoint store; long multi-agent workflows would justify LangGraph later. Executions are recorded in the database (steps, tool calls, usage), which gives history and recovery points.
 
-## AD-5 Background jobs: pg-boss on PostgreSQL
+## AD-5 Background jobs: in-process runner with durable job rows (revised 2026-12-09)
+
+**Decision (as built).** Image generation, edits and variations run in the API process. Each request is a `creative_jobs` row (QUEUED → RUNNING → SUCCEEDED / FAILED / CANCELLED). Limits: 2 active jobs per user, 240 s timeout, cancel by the user. On startup, rows left QUEUED or RUNNING by a crash or deploy are marked FAILED with a clear message, so nothing hangs silently. Embedding backfill also runs in-process, one run per organization at a time.
+
+**Why the change.** One API instance serves the whole agency today. A durable row gives status, history and restart safety without a queue library. pg-boss would add a dependency and a schema for retries we do not need yet.
+
+**Upgrade path.** When the API runs more than one instance, or jobs must survive deploys, move `CreativeService.enqueue/run` behind a queue (pg-boss on the same PostgreSQL first). The job table, API and UI stay the same.
+
+### Original proposal (not built)
 
 **Decision.** Use `pg-boss` (job queue stored in PostgreSQL, `SKIP LOCKED`) for image generation, image editing, creative review and embedding work. Jobs have retries with backoff, expiry, and survive restarts.
 

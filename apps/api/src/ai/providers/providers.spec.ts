@@ -98,11 +98,11 @@ describe('OpenAI-compatible adapter', () => {
   });
 
   it('does not retry bad credentials and names the provider, never the key', async () => {
-    queue.push(json(401, { error: { message: 'Incorrect API key provided' } }));
+    queue.push(json(401, { error: { message: 'Incorrect API key provided: sk-proj-****abcd' } }));
     const e = await failure(openai().chat({ provider: 'openai', model: 'm', messages: [{ role: 'user', content: 'hi' }] }));
     expect(e.getStatus()).toBe(503);
-    expect(e.message).toBe("OpenAI rejected the server's credentials: Incorrect API key provided");
-    expect(e.message).not.toContain('sk-test');
+    expect(e.message).toBe("OpenAI rejected the server's credentials");
+    expect(e.message).not.toMatch(/sk-/);
     expect(seen).toHaveLength(1);
   });
 

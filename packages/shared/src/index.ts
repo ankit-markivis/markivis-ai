@@ -399,8 +399,13 @@ export interface ChatMessageView {
   citations: Citation[];
   /** An action the agent proposed; it runs only after the user approves it. */
   proposal: ChatProposal | null;
+  /** The owner's rating of an assistant answer. */
+  feedback: 'up' | 'down' | null;
   createdAt: string;
 }
+
+export const messageFeedbackSchema = z.object({ rating: z.enum(['up', 'down']).nullable() });
+export const conversationSearchSchema = z.object({ q: z.string().trim().max(200).optional() });
 
 export const proposalDecisionSchema = z.object({ decision: z.enum(['approve', 'reject']) });
 

@@ -1,7 +1,9 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import {
   chatMessageSchema,
+  conversationSearchSchema,
   createConversationSchema,
+  messageFeedbackSchema,
   proposalDecisionSchema,
   updateConversationSchema,
   type ChatStreamEvent,
@@ -28,8 +30,8 @@ export class ChatController {
   }
 
   @Get('conversations')
-  list(@CurrentUser() actor: AuthUser) {
-    return this.chat.list(actor);
+  list(@CurrentUser() actor: AuthUser, @Query(new ZodPipe(conversationSearchSchema)) query: { q?: string }) {
+    return this.chat.list(actor, query.q || undefined);
   }
 
   @Post('conversations')
@@ -74,6 +76,16 @@ export class ChatController {
     @Body(new ZodPipe(proposalDecisionSchema)) body: { decision: 'approve' | 'reject' },
   ) {
     return this.chat.decideProposal(actor, id, messageId, body.decision);
+  }
+
+  @Put('conversations/:id/messages/:messageId/feedback')
+  feedback(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', uuid) id: string,
+    @Param('messageId', uuid) messageId: string,
+    @Body(new ZodPipe(messageFeedbackSchema)) body: { rating: 'up' | 'down' | null },
+  ) {
+    return this.chat.feedback(actor, id, messageId, body.rating);
   }
 
   /** Server-Sent Events: `data: <ChatStreamEvent JSON>` per event. Errors before the stream starts are normal JSON responses. */

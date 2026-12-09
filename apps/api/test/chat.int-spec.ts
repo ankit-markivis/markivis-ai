@@ -184,6 +184,29 @@ describe('conversations', () => {
     expect(await db.chatMessage.count()).toBe(before);
   });
 
+  it('search finds the owner\'s chats by title or message text, never anyone else\'s', async () => {
+    const titles = async (who: string, q: string) => ((await as(who).get(`/chat/conversations?q=${encodeURIComponent(q)}`).expect(200)).body as { id: string }[]).map((c) => c.id);
+    expect(await titles('member', 'FRIEND')).toContain(chatId); // assistant text, case-insensitive
+    expect(await titles('member', 'say hel')).toContain(chatId); // title
+    expect(await titles('member', '%')).toEqual([]); // LIKE wildcards are literal
+    expect(await titles('mate', 'friend')).toEqual([]);
+    expect(await titles('boss', 'friend')).toEqual([]); // Super Admins do not see other people's chats either
+    await as('member').get(`/chat/conversations?q=${'x'.repeat(201)}`).expect(400);
+  });
+
+  it('only the owner rates answers, and only assistant answers', async () => {
+    const c = (await as('member').get(`/chat/conversations/${chatId}`).expect(200)).body as ConversationDetail;
+    const [question, answer] = c.messages;
+    const url = (m: string) => `/chat/conversations/${chatId}/messages/${m}/feedback`;
+    expect((await as('member').put(url(answer.id), { rating: 'down' }).expect(200)).body).toMatchObject({ id: answer.id, feedback: 'down' });
+    await as('member').put(url(answer.id), { rating: 'sideways' }).expect(400);
+    await as('member').put(url(question.id), { rating: 'up' }).expect(404);
+    await as('mate').put(url(answer.id), { rating: 'up' }).expect(404);
+    await as('outsider').put(url(answer.id), { rating: 'up' }).expect(404);
+    expect((await as('member').put(url(answer.id), { rating: null }).expect(200)).body.feedback).toBeNull();
+    expect((await db.chatMessage.findUniqueOrThrow({ where: { id: answer.id } })).feedback).toBeNull();
+  });
+
   it('renames, switches model and deletes', async () => {
     await as('member').patch(`/chat/conversations/${chatId}`, { modelId: ids.mate }).expect(400);
     const c = (await as('member').patch(`/chat/conversations/${chatId}`, { title: 'Greetings', modelId: modelA }).expect(200)).body;

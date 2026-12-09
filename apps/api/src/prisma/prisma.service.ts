@@ -15,3 +15,6 @@ export class PrismaService implements OnModuleDestroy {
     await this.db.$disconnect();
   }
 }
+
+/** For Prisma contains/startsWith filters on user input: Prisma passes LIKE wildcards through, so % and _ would match anything. */
+export const escapeLike = (s: string) => s.replace(/[\\%_]/g, '\\$&');

@@ -36,7 +36,7 @@ import { DocumentSearch } from '../documents/document-search';
 import { resolve } from '../guidelines/guideline-engine';
 import { GuidelinesService, type PinnableLayer } from '../guidelines/guidelines.service';
 import { RateLimiter } from '../http/rate-limit';
-import { PrismaService } from '../prisma/prisma.service';
+import { escapeLike, PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { buildSystemPrompt, HISTORY_MESSAGES, toChatMessages } from './chat-prompt';
 
@@ -61,6 +61,7 @@ const messageView = (m: MessageRow): ChatMessageView => ({
   error: m.status === 'STREAMING' && Date.now() - m.updatedAt.getTime() > STREAM_STALE_MS ? 'Interrupted' : m.error,
   citations: (m.citations as Citation[] | null) ?? [],
   proposal: (m.proposal as ChatProposal | null) ?? null,
+  feedback: m.feedback === 'UP' ? 'up' : m.feedback === 'DOWN' ? 'down' : null,
   createdAt: m.createdAt.toISOString(),
 });
 
@@ -125,10 +126,17 @@ export class ChatService {
     return this.models.chatOptions(actor);
   }
 
-  async list(actor: AuthUser): Promise<ConversationSummary[]> {
+  /** The user's own conversations; `q` matches the title or any message text (case-insensitive). */
+  async list(actor: AuthUser, q?: string): Promise<ConversationSummary[]> {
     const allowed = await this.projects.allowedProjectIds(actor);
+    const text = q ? { contains: escapeLike(q), mode: 'insensitive' as const } : undefined;
     const rows = await this.prisma.db.conversation.findMany({
-      where: { organizationId: actor.organizationId, userId: actor.id, deletedAt: null, OR: [{ projectId: null }, { projectId: { in: allowed } }] },
+      where: {
+        organizationId: actor.organizationId,
+        userId: actor.id,
+        deletedAt: null,
+        AND: [{ OR: [{ projectId: null }, { projectId: { in: allowed } }] }, ...(text ? [{ OR: [{ title: text }, { messages: { some: { content: text } } }] }] : [])],
+      },
       include,
       orderBy: { updatedAt: 'desc' },
       take: 100,
@@ -352,6 +360,15 @@ export class ChatService {
     }
     await this.audit.log({ action: `chat.proposal_${decision === 'approve' ? 'approved' : 'rejected'}`, actor, target: { type: 'chat_message', id: messageId }, detail: { conversationId: id, tool: p.tool } });
     return messageView(await this.prisma.db.chatMessage.findUniqueOrThrow({ where: { id: messageId } }));
+  }
+
+  /** Rates an assistant answer in the user's own conversation (null clears the rating). */
+  async feedback(actor: AuthUser, id: string, messageId: string, rating: 'up' | 'down' | null): Promise<ChatMessageView> {
+    await this.own(actor, id);
+    const m = await this.prisma.db.chatMessage.findFirst({ where: { id: messageId, conversationId: id, role: 'ASSISTANT' } });
+    if (!m) throw new NotFoundException('Answer not found');
+    const feedback = rating === 'up' ? 'UP' : rating === 'down' ? 'DOWN' : null;
+    return messageView(await this.prisma.db.chatMessage.update({ where: { id: messageId }, data: { feedback } }));
   }
 
   /** Stops the answer being written in this conversation (if any) and returns once what was written is saved. */

@@ -18,7 +18,7 @@ import { ModelGateway } from '../ai/model-gateway';
 import { AuditService } from '../audit/audit.service';
 import type { AuthUser } from '../auth/auth.types';
 import { ENV, type Env } from '../config/env';
-import { PrismaService } from '../prisma/prisma.service';
+import { escapeLike, PrismaService } from '../prisma/prisma.service';
 import { periodWindow, UsageService } from './usage.service';
 
 /**
@@ -180,7 +180,7 @@ export class InsightsService {
     const rows = await this.prisma.db.auditLog.findMany({
       where: {
         organizationId: actor.organizationId,
-        ...(q.action ? { action: { startsWith: q.action } } : {}),
+        ...(q.action ? { action: { startsWith: escapeLike(q.action) } } : {}),
         ...(q.actorId ? { actorId: q.actorId } : {}),
         createdAt: { ...(q.from ? { gte: new Date(`${q.from}T00:00:00Z`) } : {}), ...(q.to ? { lt: new Date(Date.parse(`${q.to}T00:00:00Z`) + 86_400_000) } : {}) },
       },

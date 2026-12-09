@@ -632,6 +632,11 @@ enum ChatMessageStatus {
   STOPPED
 }
 
+enum ChatFeedback {
+  UP
+  DOWN
+}
+
 model ChatMessage {
   id               String            @id @default(uuid(7)) @db.Uuid
   conversationId   String            @map("conversation_id") @db.Uuid
@@ -647,6 +652,8 @@ model ChatMessage {
   citations        Json?
   /// An action the agent proposed (e.g. generate an image); nothing runs until the user approves it.
   proposal         Json?
+  /// The user's rating of an assistant answer (quality signal for admins; no free text).
+  feedback         ChatFeedback?
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
   conversation     Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)

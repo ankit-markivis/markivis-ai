@@ -189,6 +189,7 @@ describe('audit log and system health', () => {
     expect(page.items.length).toBeGreaterThan(0);
     expect(page.items.every((i) => i.action.startsWith('usage_limit'))).toBe(true);
     expect((await as('outsider').get('/admin/audit?action=usage_limit').expect(200)).body.items).toEqual([]);
+    expect((await as('boss').get('/admin/audit?action=%25').expect(200)).body.items).toEqual([]); // % is literal, not a wildcard
     for (let i = 0; i < 55; i++) await db.auditLog.create({ data: { organizationId: org, actorId: ids.boss, action: 'test.bulk' } });
     const p1 = (await as('boss').get('/admin/audit?action=test.bulk').expect(200)).body as { items: AuditLogView[]; nextCursor: string };
     expect(p1.items).toHaveLength(50);

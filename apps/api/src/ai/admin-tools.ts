@@ -12,7 +12,7 @@ import {
 } from '@companyai/shared';
 import { z } from 'zod';
 import { AuthUser } from '../auth/auth.types';
-import { PrismaService } from '../prisma/prisma.service';
+import { escapeLike, PrismaService } from '../prisma/prisma.service';
 import { ProjectsService } from '../projects/projects.service';
 import { UsersService } from '../users/users.service';
 
@@ -83,7 +83,7 @@ export class AdminTools {
               deletedAt: null,
               status: i.status,
               ...(i.role ? { roles: { some: { role: { key: i.role } } } } : {}),
-              ...(i.query ? { OR: [{ name: { contains: i.query, mode: 'insensitive' } }, { email: { contains: i.query, mode: 'insensitive' } }] } : {}),
+              ...(i.query ? { OR: [{ name: { contains: escapeLike(i.query), mode: 'insensitive' } }, { email: { contains: escapeLike(i.query), mode: 'insensitive' } }] } : {}),
             },
             select: { id: true, name: true, email: true, status: true, lastLoginAt: true, roles: { select: { role: { select: { key: true } } } }, departments: { select: { department: { select: { name: true } } } } },
             orderBy: { name: 'asc' },

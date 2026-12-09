@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import { requestContext } from './logger';
 import { RateLimiter } from './rate-limit';
 
 /** The API only serves JSON to our own web proxy: lock the response down accordingly. */
@@ -24,17 +25,21 @@ export function ipRateLimit(limit: number): RequestHandler {
   };
 }
 
-/** One line per request: method, path without query, status, duration, request id. Never headers, cookies or bodies. */
+/**
+ * One line per request: method, path without query, status, duration, request id. Never headers, cookies or bodies.
+ * The id comes from the web proxy when it sent a well-formed one, so both sides log the same id.
+ */
 export function requestLog(logger = new Logger('http')): RequestHandler {
   return (req, res, next) => {
-    const id = randomUUID();
+    const incoming = req.headers['x-request-id'];
+    const id = typeof incoming === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(incoming) ? incoming : randomUUID();
     const started = Date.now();
     const path = (req.originalUrl ?? req.path).split('?')[0];
     res.setHeader('X-Request-Id', id);
     res.on('finish', () => {
       if (path.startsWith('/health')) return;
-      logger.log(`${id} ${req.method} ${path} ${res.statusCode} ${Date.now() - started}ms`);
+      requestContext.run({ requestId: id }, () => logger.log({ method: req.method, path, status: res.statusCode, ms: Date.now() - started }));
     });
-    next();
+    requestContext.run({ requestId: id }, next);
   };
 }

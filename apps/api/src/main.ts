@@ -5,6 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { ENV, Env } from './config/env';
 import { ipRateLimit, requestLog, securityHeaders } from './http/hardening';
+import { AppLogger } from './http/logger';
 
 export function configureApp(app: NestExpressApplication, env: Env) {
   app.disable('x-powered-by');
@@ -16,9 +17,10 @@ export function configureApp(app: NestExpressApplication, env: Env) {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false, bufferLogs: true });
   app.enableShutdownHooks();
   const env = app.get<Env>(ENV);
+  app.useLogger(new AppLogger(env.LOG_FORMAT ?? (env.NODE_ENV === 'production' ? 'json' : 'pretty')));
   configureApp(app, env);
   // The browser only talks to the web app, which proxies /api/* here (same origin): no CORS.
   await app.listen(env.API_PORT, '127.0.0.1');

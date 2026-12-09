@@ -12,6 +12,8 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   // Browser origin. Mutating requests from any other Origin are rejected.
   APP_BASE_URL: z.url(),
+  /** json: one object per line (default in production). pretty: coloured text (default otherwise). */
+  LOG_FORMAT: z.enum(['json', 'pretty']).optional(),
   LOGIN_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(20),
   // Hosted inference. Empty token = AI features report "not connected" instead of failing at boot.
   HF_TOKEN: z

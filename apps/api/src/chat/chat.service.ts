@@ -23,6 +23,7 @@ import type {
 import { AgentsService } from '../agents/agents.service';
 import { ModelGateway } from '../ai/model-gateway';
 import { notConnected } from '../ai/providers/common';
+import { UsageService } from '../usage/usage.service';
 import { ModelsService } from '../ai/models.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../auth/auth.types';
@@ -87,10 +88,11 @@ export class ChatService {
     private readonly projects: ProjectAccessService,
     private readonly agents: AgentsService,
     private readonly documents: DocumentSearch,
+    private readonly usage: UsageService,
   ) {}
 
   modelOptions(actor: AuthUser): Promise<ChatModelOption[]> {
-    return this.models.chatOptions(actor.organizationId);
+    return this.models.chatOptions(actor);
   }
 
   async list(actor: AuthUser): Promise<ConversationSummary[]> {
@@ -109,10 +111,10 @@ export class ChatService {
     if (input.projectId) await this.projects.require(actor, input.projectId);
     const projectId = input.projectId ?? (await this.agentProject(actor, agent));
 
-    if (input.modelId && (await this.models.chatModel(actor.organizationId, input.modelId))?.id !== input.modelId) {
+    if (input.modelId && (await this.models.chatModel(actor, input.modelId))?.id !== input.modelId) {
       throw new BadRequestException('Choose an enabled chat model');
     }
-    const model = await this.models.chatModel(actor.organizationId, input.modelId, agent?.modelId);
+    const model = await this.models.chatModel(actor, input.modelId, agent?.modelId);
     if (!model) throw new ConflictException('No chat model is set up yet. A Super Admin can add one under Models.');
 
     const layers = await this.guidelines.latestLayers(actor.organizationId, projectId, await this.departmentIds(actor));
@@ -144,7 +146,7 @@ export class ChatService {
 
   async update(actor: AuthUser, id: string, input: UpdateConversationInput): Promise<ConversationDetail> {
     await this.own(actor, id);
-    if (input.modelId && (await this.models.chatModel(actor.organizationId, input.modelId))?.id !== input.modelId) {
+    if (input.modelId && (await this.models.chatModel(actor, input.modelId))?.id !== input.modelId) {
       throw new BadRequestException('Choose an enabled chat model');
     }
     await this.prisma.db.conversation.update({ where: { id }, data: input });
@@ -183,10 +185,11 @@ export class ChatService {
         throw new ForbiddenException('This agent is no longer shared with you');
       });
     }
-    const model = await this.models.chatModel(actor.organizationId, c.modelId, agent?.modelId);
+    const model = await this.models.chatModel(actor, c.modelId, agent?.modelId);
     if (!model) throw new ConflictException('No chat model is set up yet. A Super Admin can add one under Models.');
     if (!this.gateway.isConnected(model.provider)) throw notConnected(model.provider);
     if (!this.perUser.allow(actor.id)) throw new HttpException('Too many messages. Please wait a minute.', HttpStatus.TOO_MANY_REQUESTS);
+    await this.usage.assertWithinLimits(actor, 'CHAT', c.projectId);
     const busy = await this.prisma.db.chatMessage.findFirst({
       where: { conversationId: id, status: 'STREAMING', updatedAt: { gt: new Date(Date.now() - STREAM_STALE_MS) } },
     });
@@ -233,6 +236,8 @@ export class ChatService {
     let text = '';
     let usage: { promptTokens: number; completionTokens: number } | null = null;
     let status: 'COMPLETE' | 'FAILED' | 'STOPPED' = 'COMPLETE';
+    let failure: unknown;
+    const started = performance.now();
     let error: string | null = null;
     try {
       for await (const chunk of this.gateway.stream({ provider: model.provider, model: model.modelId, messages: toChatMessages(system, [...history, { role: 'USER', content }]) }, abort.signal)) {
@@ -245,11 +250,16 @@ export class ChatService {
       if (abort.signal.aborted) status = 'STOPPED';
       else {
         status = 'FAILED';
+        failure = e;
         error = e instanceof HttpException ? e.message : 'The model failed to answer';
         if (!(e instanceof HttpException)) this.log.error(`stream failed in conversation ${id}`, e instanceof Error ? e.stack : undefined);
       }
     }
     finished = true;
+    await this.usage.record(
+      { organizationId: actor.organizationId, userId: actor.id, projectId: c.projectId, agentId: c.agentId, model, kind: 'CHAT' },
+      { status: status === 'COMPLETE' ? 'SUCCESS' : status === 'STOPPED' ? 'CANCELLED' : 'FAILED', usage, latencyMs: performance.now() - started, error: failure },
+    );
     const saved = await this.prisma.db.chatMessage
       .update({
         where: { id: assistant.id },
@@ -315,7 +325,7 @@ export class ChatService {
       this.prisma.db.chatMessage.findMany({ where: { conversationId: c.id }, orderBy: { createdAt: 'asc' } }),
       this.guidelines.pinnedLayers(c.pins.map((p) => p.guidelineVersionId)),
       this.departmentIds(actor).then((d) => this.guidelines.latestLayers(actor.organizationId, c.projectId, d)),
-      this.models.chatModel(actor.organizationId, c.modelId),
+      this.models.chatModel(actor, c.modelId),
       c.agentId ? this.agents.runnable(actor, c.agentId).catch(() => null) : null,
     ]);
     const notes: string[] = [];

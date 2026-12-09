@@ -343,7 +343,7 @@ export const createModelSchema = z
 export type CreateModelInput = z.infer<typeof createModelSchema>;
 
 export const updateModelSchema = z
-  .object({ ...modelFields, enabled: z.boolean(), isAdminAi: z.boolean(), isChatDefault: z.boolean() })
+  .object({ ...modelFields, enabled: z.boolean(), isAdminAi: z.boolean(), isChatDefault: z.boolean(), allowedRoles: z.array(z.enum(ROLE_KEYS)).max(ROLE_KEYS.length) })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 export type UpdateModelInput = z.infer<typeof updateModelSchema>;
@@ -357,6 +357,8 @@ export interface AiModelView {
   enabled: boolean;
   isAdminAi: boolean;
   isChatDefault: boolean;
+  /** Roles allowed to use the model; empty = everyone. */
+  allowedRoles: RoleKey[];
   createdAt: string;
 }
 
@@ -621,4 +623,126 @@ export interface DocumentSearchHit {
   snippet: string;
   /** How it matched: keyword, semantic, or both. */
   match: 'keyword' | 'semantic' | 'both';
+}
+
+// ---- Usage, pricing, limits and analytics (Phase 8) ----
+
+const money = z.coerce.number().min(0).max(1_000_000);
+export const createPriceSchema = z.object({
+  inputPerMillion: money.default(0),
+  outputPerMillion: money.default(0),
+  perImage: money.default(0),
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'Use a 3-letter currency code').default('USD'),
+  /** Defaults to now. A future date schedules a price change. */
+  effectiveFrom: z.iso.datetime({ offset: true }).optional(),
+});
+export type CreatePriceInput = z.infer<typeof createPriceSchema>;
+
+export interface ModelPriceView {
+  id: string;
+  inputPerMillion: string;
+  outputPerMillion: string;
+  perImage: string;
+  currency: string;
+  effectiveFrom: string;
+  /** The price used for new calls right now. */
+  active: boolean;
+  createdAt: string;
+}
+
+export const LIMIT_SCOPES = ['ORGANIZATION', 'USER', 'DEPARTMENT', 'PROJECT'] as const;
+export const LIMIT_METRICS = ['REQUESTS', 'TOKENS', 'IMAGES', 'COST'] as const;
+export const LIMIT_PERIODS = ['DAY', 'MONTH'] as const;
+export type LimitScope = (typeof LIMIT_SCOPES)[number];
+export type LimitMetric = (typeof LIMIT_METRICS)[number];
+export type LimitPeriod = (typeof LIMIT_PERIODS)[number];
+
+export const createLimitSchema = z
+  .object({
+    scope: z.enum(LIMIT_SCOPES),
+    /** User, department or project id. Leave empty for ORGANIZATION, or for the default limit of every user. */
+    targetId: z.uuid().nullable().default(null),
+    metric: z.enum(LIMIT_METRICS),
+    period: z.enum(LIMIT_PERIODS),
+    amount: z.coerce.number().positive().max(1e12),
+  })
+  .refine((v) => (v.scope === 'ORGANIZATION' ? v.targetId === null : v.scope === 'USER' || v.targetId !== null), {
+    message: 'Pick a department or project; organization limits have no target',
+    path: ['targetId'],
+  });
+export type CreateLimitInput = z.infer<typeof createLimitSchema>;
+
+export interface UsageLimitView {
+  id: string;
+  scope: LimitScope;
+  targetId: string | null;
+  /** Name of the user, department or project; "Every user" for the default user limit. */
+  targetLabel: string;
+  metric: LimitMetric;
+  period: LimitPeriod;
+  amount: string;
+  /** Usage so far in the current period (null for the per-user default: it differs per user). */
+  used: string | null;
+  resetsAt: string;
+}
+
+export const USAGE_GROUPS = ['day', 'week', 'month', 'user', 'department', 'project', 'agent', 'model', 'provider', 'kind'] as const;
+export type UsageGroup = (typeof USAGE_GROUPS)[number];
+const isoDate = z.iso.date();
+export const usageQuerySchema = z
+  .object({ from: isoDate, to: isoDate, groupBy: z.enum(USAGE_GROUPS).default('day') })
+  .refine((v) => v.from <= v.to, { message: 'The start date must be on or before the end date', path: ['from'] })
+  .refine((v) => (Date.parse(v.to) - Date.parse(v.from)) / 86_400_000 <= 366, { message: 'Pick at most one year', path: ['to'] });
+export type UsageQuery = z.infer<typeof usageQuerySchema>;
+
+export interface UsageRow {
+  key: string;
+  label: string;
+  requests: number;
+  failures: number;
+  promptTokens: number;
+  completionTokens: number;
+  images: number;
+  avgLatencyMs: number;
+  /** Estimated from the admin's price list; null when no call in the group had a price. */
+  estimatedCost: string | null;
+  /** "MIXED" when the group spans several currencies. */
+  currency: string | null;
+}
+
+export interface UsageReport {
+  from: string;
+  to: string;
+  groupBy: UsageGroup;
+  rows: UsageRow[];
+  total: UsageRow;
+}
+
+export const auditQuerySchema = z.object({
+  action: z.string().trim().max(80).optional(),
+  actorId: z.uuid().optional(),
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  /** Id of the last row of the previous page. */
+  cursor: z.uuid().optional(),
+});
+export type AuditQuery = z.infer<typeof auditQuerySchema>;
+
+export interface AuditLogView {
+  id: string;
+  action: string;
+  actor: { id: string; name: string; email: string } | null;
+  targetType: string | null;
+  targetId: string | null;
+  detail: unknown;
+  ip: string | null;
+  createdAt: string;
+}
+
+export interface SystemHealth {
+  database: { ok: boolean; latencyMs: number };
+  providers: ProviderStatus[];
+  storage: { ok: boolean };
+  last24h: { requests: number; failures: number; failureRate: number };
+  documents: { processing: number; failed: number; chunksWithoutEmbedding: number };
 }

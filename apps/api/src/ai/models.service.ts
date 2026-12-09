@@ -1,9 +1,10 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@companyai/database';
-import { PROVIDER_CAPABILITIES, type AiModelView, type ChatModelOption, type CreateModelInput, type ModelProvider, type UpdateModelInput } from '@companyai/shared';
+import { PROVIDER_CAPABILITIES, type AiModelView, type ChatModelOption, type CreateModelInput, type ModelProvider, type RoleKey, type UpdateModelInput } from '@companyai/shared';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
+import { UsageService } from '../usage/usage.service';
 import { ModelGateway } from './model-gateway';
 
 type Row = Prisma.AiModelGetPayload<object>;
@@ -16,8 +17,14 @@ const view = (m: Row): AiModelView => ({
   enabled: m.enabled,
   isAdminAi: m.isAdminAi,
   isChatDefault: m.isChatDefault,
+  allowedRoles: m.allowedRoles as RoleKey[],
   createdAt: m.createdAt.toISOString(),
 });
+
+type ModelUser = Pick<AuthUser, 'organizationId' | 'roles'>;
+
+/** Models restricted to some roles are invisible and unusable for everyone else. */
+export const roleFilter = (actor: Pick<AuthUser, 'roles'>): Prisma.AiModelWhereInput => ({ OR: [{ allowedRoles: { isEmpty: true } }, { allowedRoles: { hasSome: actor.roles } }] });
 
 @Injectable()
 export class ModelsService {
@@ -25,6 +32,7 @@ export class ModelsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly gateway: ModelGateway,
+    private readonly usage: UsageService,
   ) {}
 
   providers() {
@@ -86,10 +94,13 @@ export class ModelsService {
   async test(actor: AuthUser, id: string): Promise<{ ok: true; reply: string }> {
     const m = await this.find(actor, id);
     if (!m.capabilities.includes('CHAT') && m.capabilities.includes('EMBEDDING')) {
-      const [v] = await this.gateway.embed(m, ['test']);
+      const ctx = { organizationId: actor.organizationId, userId: actor.id, model: m, kind: 'MODEL_TEST' as const };
+      const [v] = (await this.usage.track(ctx, async () => ({ vectors: await this.gateway.embed(m, ['test']) }))).vectors;
       return { ok: true, reply: `embedding with ${v.length} dimensions` };
     }
-    const r = await this.gateway.chat({ provider: m.provider, model: m.modelId, messages: [{ role: 'user', content: 'Reply with the single word OK.' }] });
+    const r = await this.usage.track({ organizationId: actor.organizationId, userId: actor.id, model: m, kind: 'MODEL_TEST' }, () =>
+      this.gateway.chat({ provider: m.provider, model: m.modelId, messages: [{ role: 'user', content: 'Reply with the single word OK.' }] }),
+    );
     return { ok: true, reply: (r.content ?? '').slice(0, 100) };
   }
 
@@ -99,17 +110,17 @@ export class ModelsService {
   }
 
   /** Models anyone with chat.use may pick. */
-  async chatOptions(organizationId: string): Promise<ChatModelOption[]> {
+  async chatOptions(actor: ModelUser): Promise<ChatModelOption[]> {
     const rows = await this.prisma.db.aiModel.findMany({
-      where: { organizationId, enabled: true, capabilities: { has: 'CHAT' } },
+      where: { organizationId: actor.organizationId, enabled: true, capabilities: { has: 'CHAT' }, ...roleFilter(actor) },
       orderBy: [{ isChatDefault: 'desc' }, { label: 'asc' }],
     });
     return rows.map((m) => ({ id: m.id, label: m.label, isDefault: m.isChatDefault }));
   }
 
   /** The model to use: the requested one if it is an enabled chat model of this organization, else the default, else null. */
-  async chatModel(organizationId: string, ...preferred: (string | null | undefined)[]) {
-    const usable = { organizationId, enabled: true, capabilities: { has: 'CHAT' as const } };
+  async chatModel(actor: ModelUser, ...preferred: (string | null | undefined)[]) {
+    const usable = { organizationId: actor.organizationId, enabled: true, capabilities: { has: 'CHAT' as const }, ...roleFilter(actor) };
     for (const id of preferred) {
       if (!id) continue;
       const m = await this.prisma.db.aiModel.findFirst({ where: { id, ...usable } });

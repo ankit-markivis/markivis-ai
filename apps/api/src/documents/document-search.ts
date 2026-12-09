@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ModelGateway } from '../ai/model-gateway';
+import { UsageService } from '../usage/usage.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface SearchHit {
@@ -33,7 +34,14 @@ export class DocumentSearch {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gateway: ModelGateway,
+    private readonly usage: UsageService,
   ) {}
+
+  /** Embedding calls are background work: recorded without a user. */
+  private async embed(organizationId: string, model: { id: string; provider: string; modelId: string }, inputs: string[]) {
+    const r = await this.usage.track({ organizationId, userId: null, model, kind: 'EMBEDDING' }, async () => ({ vectors: await this.gateway.embed(model, inputs) }));
+    return r.vectors;
+  }
 
   /** The organization's embedding model: the oldest enabled model with the EMBEDDING capability. */
   embeddingModel(organizationId: string) {
@@ -83,7 +91,7 @@ export class DocumentSearch {
     if (!model || !this.gateway.isConnected(model.provider)) return [];
     let vector: number[];
     try {
-      vector = normalize((await this.gateway.embed(model, [query]))[0]);
+      vector = normalize((await this.embed(organizationId, model, [query]))[0]);
     } catch (e) {
       this.log.warn(`query embedding failed, keyword search only: ${(e as Error).message}`);
       return [];
@@ -119,7 +127,7 @@ export class DocumentSearch {
           take: BATCH,
         });
         if (!rows.length) return;
-        const vectors = await this.gateway.embed(model, rows.map((r) => r.content));
+        const vectors = await this.embed(organizationId, model, rows.map((r) => r.content));
         await this.prisma.db.$transaction(rows.map((r, i) => this.prisma.db.documentChunk.update({ where: { id: r.id }, data: { embedding: normalize(vectors[i]), embeddingModel: model.modelId } })));
       }
     } catch (e) {

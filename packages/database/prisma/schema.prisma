@@ -34,6 +34,9 @@ model Organization {
   guidelines         Guideline[]
   conversations      Conversation[]
   documents          Document[]
+  usageEvents        UsageEvent[]
+  modelPrices        ModelPrice[]
+  usageLimits        UsageLimit[]
 
   @@map("organizations")
 }
@@ -54,6 +57,9 @@ model User {
   roles                      UserRole[]          @relation("UserRoles")
   rolesAssigned              UserRole[]          @relation("RoleAssigner")
   departments                UserDepartment[]
+  usageEvents                UsageEvent[]
+  pricesCreated              ModelPrice[]        @relation("PriceCreator")
+  limitsCreated              UsageLimit[]        @relation("LimitCreator")
   sessions                   Session[]
   auditLogs                  AuditLog[]
   projectMemberships         ProjectMember[]     @relation("ProjectMemberUser")
@@ -392,6 +398,8 @@ model AiModel {
   isAdminAi      Boolean           @default(false) @map("is_admin_ai")
   /// The model new chats use when none is chosen. At most one per organization (partial unique index).
   isChatDefault  Boolean           @default(false) @map("is_chat_default")
+  /// Role keys allowed to use this model; empty = every role. Enforced in the API.
+  allowedRoles   String[]          @default([]) @map("allowed_roles")
   createdById    String            @map("created_by_id") @db.Uuid
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -399,6 +407,8 @@ model AiModel {
   createdBy      User              @relation("ModelCreator", fields: [createdById], references: [id], onDelete: Restrict)
   agents         Agent[]
   conversations  Conversation[]
+  usageEvents    UsageEvent[]
+  prices         ModelPrice[]
 
   @@unique([organizationId, modelId])
   @@unique([organizationId, id])
@@ -703,4 +713,121 @@ model DocumentChunk {
   @@unique([documentId, position])
   @@index([organizationId, projectId])
   @@map("document_chunks")
+}
+
+// ---- Usage, pricing and limits (Phase 8) ----
+
+enum UsageKind {
+  CHAT
+  ADMIN_AI
+  EMBEDDING
+  IMAGE
+  REVIEW
+  MODEL_TEST
+}
+
+enum UsageStatus {
+  SUCCESS
+  FAILED
+  CANCELLED
+}
+
+/// One model call. Append-only (DB trigger). project/agent ids are kept without FKs so history survives deletions.
+/// Never holds prompts or outputs: counts, timings and the estimated cost only.
+model UsageEvent {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  organizationId   String       @map("organization_id") @db.Uuid
+  /// Null for background work (embedding backfill).
+  userId           String?      @map("user_id") @db.Uuid
+  projectId        String?      @map("project_id") @db.Uuid
+  agentId          String?      @map("agent_id") @db.Uuid
+  aiModelId        String?      @map("ai_model_id") @db.Uuid
+  provider         String
+  /// Provider model id at the time of the call (kept if the registry entry is deleted).
+  modelId          String       @map("model_id")
+  kind             UsageKind
+  status           UsageStatus
+  promptTokens     Int          @default(0) @map("prompt_tokens")
+  completionTokens Int          @default(0) @map("completion_tokens")
+  images           Int          @default(0)
+  latencyMs        Int          @map("latency_ms")
+  /// Estimate from the price in effect at the time of the call; null when no price was set.
+  estimatedCost    Decimal?     @map("estimated_cost") @db.Decimal(14, 6)
+  currency         String?      @db.Char(3)
+  priceId          String?      @map("price_id") @db.Uuid
+  /// Short machine code (HTTP status or error class), never a provider message.
+  errorCode        String?      @map("error_code")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user             User?        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  aiModel          AiModel?     @relation(fields: [aiModelId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, userId, createdAt])
+  @@index([organizationId, projectId, createdAt])
+  @@index([aiModelId])
+  @@index([userId])
+  @@map("usage_events")
+}
+
+/// Price list entries. Immutable (DB trigger): a change is a new row with a later effective date, so old estimates stay explainable.
+model ModelPrice {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  organizationId   String       @map("organization_id") @db.Uuid
+  aiModelId        String       @map("ai_model_id") @db.Uuid
+  inputPerMillion  Decimal      @default(0) @map("input_per_million") @db.Decimal(14, 6)
+  outputPerMillion Decimal      @default(0) @map("output_per_million") @db.Decimal(14, 6)
+  perImage         Decimal      @default(0) @map("per_image") @db.Decimal(14, 6)
+  currency         String       @default("USD") @db.Char(3)
+  effectiveFrom    DateTime     @map("effective_from") @db.Timestamptz(3)
+  createdById      String       @map("created_by_id") @db.Uuid
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  aiModel          AiModel      @relation(fields: [organizationId, aiModelId], references: [organizationId, id], onDelete: Cascade)
+  createdBy        User         @relation("PriceCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([aiModelId, effectiveFrom])
+  @@index([organizationId, aiModelId])
+  @@index([createdById])
+  @@map("model_prices")
+}
+
+enum LimitScope {
+  ORGANIZATION
+  USER
+  DEPARTMENT
+  PROJECT
+}
+
+enum LimitMetric {
+  REQUESTS
+  TOKENS
+  IMAGES
+  COST
+}
+
+enum LimitPeriod {
+  DAY
+  MONTH
+}
+
+/// Quota checked before every model call. USER with no target = the default for each user (a user-specific limit replaces it).
+model UsageLimit {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  scope          LimitScope
+  /// User, department or project id; null for ORGANIZATION and for the default USER limit.
+  targetId       String?      @map("target_id") @db.Uuid
+  metric         LimitMetric
+  period         LimitPeriod
+  amount         Decimal      @db.Decimal(14, 4)
+  createdById    String       @map("created_by_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy      User         @relation("LimitCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId])
+  @@index([createdById])
+  @@map("usage_limits")
 }

@@ -100,7 +100,7 @@ export function testDb(): PrismaClient {
 
 export async function resetDb(db: PrismaClient) {
   await db.$executeRawUnsafe(
-    'TRUNCATE audit_logs, sessions, document_chunks, documents, conversation_guidelines, chat_messages, conversations, guideline_rules, guideline_versions, guidelines, admin_actions, admin_messages, admin_conversations, ai_models, agent_shares, agent_versions, agents, project_departments, project_members, projects, user_departments, user_roles, users, departments, role_permissions, roles, permissions, organizations CASCADE',
+    'TRUNCATE usage_events, model_prices, usage_limits, audit_logs, sessions, document_chunks, documents, conversation_guidelines, chat_messages, conversations, guideline_rules, guideline_versions, guidelines, admin_actions, admin_messages, admin_conversations, ai_models, agent_shares, agent_versions, agents, project_departments, project_members, projects, user_departments, user_roles, users, departments, role_permissions, roles, permissions, organizations CASCADE',
   );
 }
 

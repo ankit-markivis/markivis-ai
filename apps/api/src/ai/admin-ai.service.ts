@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AdminTools, type AdminTool, type WriteTool } from './admin-tools';
 import { ModelGateway, type ChatMessage, type ToolCall, type ToolSpec } from './model-gateway';
 import { notConnected } from './providers/common';
+import { UsageService } from '../usage/usage.service';
 import { ModelsService } from './models.service';
 
 const MAX_STEPS = 6; // model turns per user message (lookups chain; this bounds cost and loops)
@@ -41,6 +42,7 @@ export class AdminAiService {
     private readonly gateway: ModelGateway,
     private readonly models: ModelsService,
     private readonly tools: AdminTools,
+    private readonly usage: UsageService,
   ) {}
 
   async status(actor: AuthUser): Promise<AdminAiStatus> {
@@ -68,6 +70,7 @@ export class AdminAiService {
     const model = await this.models.adminModel(actor.organizationId);
     if (!model) throw new ConflictException('No Admin AI model is set up. Add one under Models and mark it as the Admin AI model.');
     if (!this.gateway.isConnected(model.provider)) throw notConnected(model.provider);
+    await this.usage.assertWithinLimits(actor, 'ADMIN_AI');
 
     const convId = conversationId
       ? (await this.own(actor, conversationId)).id
@@ -81,7 +84,10 @@ export class AdminAiService {
 
     let done = false;
     for (let step = 0; step < MAX_STEPS && !done; step++) {
-      const res = await this.gateway.chat({ provider: model.provider, model: model.modelId, messages: [system, ...(await this.history(convId))], tools: specs });
+      const messages = [system, ...(await this.history(convId))];
+      const res = await this.usage.track({ organizationId: actor.organizationId, userId: actor.id, model, kind: 'ADMIN_AI' }, () =>
+        this.gateway.chat({ provider: model.provider, model: model.modelId, messages, tools: specs }),
+      );
       await this.addMessage(convId, {
         role: 'ASSISTANT',
         content: res.content ?? '',

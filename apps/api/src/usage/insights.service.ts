@@ -215,12 +215,19 @@ export class InsightsService {
     const storageOk = await this.storage.check();
     const org = actor.organizationId;
     const since = new Date(Date.now() - 86_400_000);
+    // Projects that approve models but none of the enabled embedding ones are never embedded on purpose: not a backlog.
+    const [embeddingModels, restricted] = await Promise.all([
+      this.prisma.db.aiModel.findMany({ where: { organizationId: org, enabled: true, capabilities: { has: 'EMBEDDING' } }, select: { id: true } }),
+      this.prisma.db.project.findMany({ where: { organizationId: org, deletedAt: null, NOT: { allowedModelIds: { isEmpty: true } } }, select: { id: true, allowedModelIds: true } }),
+    ]);
+    const embeddable = new Set(embeddingModels.map((m) => m.id));
+    const neverEmbedded = restricted.filter((p) => !p.allowedModelIds.some((id) => embeddable.has(id))).map((p) => p.id);
     const [requests, failures, processing, failed, chunksWithoutEmbedding] = await Promise.all([
       this.prisma.db.usageEvent.count({ where: { organizationId: org, createdAt: { gte: since } } }),
       this.prisma.db.usageEvent.count({ where: { organizationId: org, createdAt: { gte: since }, status: 'FAILED' } }),
       this.prisma.db.document.count({ where: { organizationId: org, deletedAt: null, status: 'PROCESSING' } }),
       this.prisma.db.document.count({ where: { organizationId: org, deletedAt: null, status: 'FAILED' } }),
-      this.prisma.db.documentChunk.count({ where: { organizationId: org, embeddingModel: null, document: { deletedAt: null, status: 'READY' } } }),
+      this.prisma.db.documentChunk.count({ where: { organizationId: org, embeddingModel: null, projectId: { notIn: neverEmbedded }, document: { deletedAt: null, status: 'READY' } } }),
     ]);
     return {
       database: { ok: dbOk, latencyMs },

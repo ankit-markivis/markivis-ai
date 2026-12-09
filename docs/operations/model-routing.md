@@ -23,6 +23,7 @@ Document text and search queries go to an embedding model, so the list applies t
 - Changing the list re-embeds that project in the background with its new model (after the next upload or search). Old vectors stay in the database but are not used. Other projects are untouched.
 - A search across several projects sends the query only to the embedding models of those projects, and compares it only with chunks made by the same model.
 - Only embedding models appear in the approval list if they are registered with the EMBEDDING capability.
+- The Usage page's "passages not indexed" count (`chunksWithoutEmbedding`) leaves out projects that approve models but no enabled embedding model, since not indexing them is intended. A restricted project whose approved embedding model is enabled still counts while it waits.
 - Covered by `apps/api/test/embeddings-policy.int-spec.ts`.
 
 Use it to keep confidential client work on providers whose data terms you trust (for example Bedrock or Vertex inside your own cloud account), and let non-sensitive projects use cheaper models.

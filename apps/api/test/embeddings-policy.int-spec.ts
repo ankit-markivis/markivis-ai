@@ -28,6 +28,7 @@ const until = async (check: () => Promise<boolean>) => {
   for (let i = 0; i < 100 && !(await check()); i++) await new Promise((r) => setTimeout(r, 50));
 };
 const mk = async (key: string, body: object) => (model[key] = (await as('boss').post('/models', body).expect(201)).body.id);
+const pending = async () => ((await as('boss').get('/admin/system').expect(200)).body as { documents: { chunksWithoutEmbedding: number } }).documents.chunksWithoutEmbedding;
 const chunkModels = async (projectId: string) => (await db.documentChunk.findMany({ where: { projectId } })).map((c) => c.embeddingModel);
 const approve = (ids: string[]) => as('boss').patch(`/projects/${SENSITIVE}`, { allowedModelIds: ids }).expect(200);
 /** Every provider model id that has been sent this text, as an input to an embedding call. */
@@ -101,6 +102,7 @@ describe('embeddings follow the project approved models', () => {
     expect(hits.every((h) => h.match === 'keyword')).toBe(true);
     expect(await db.documentChunk.count({ where: { projectId: SENSITIVE, embeddingModel: null } })).toBe(1); // the new, never-embedded file
     expect(sentTo(OPEN_TEXT)).toEqual([]); // and the open project did not need re-embedding
+    expect(await pending()).toBe(0); // on purpose, so not a backlog on the health page
   });
 
   it('clearing the restriction lets the project use the oldest model again', async () => {
@@ -118,6 +120,16 @@ describe('embeddings follow the project approved models', () => {
     await search(SENSITIVE, 'Marlowe');
     await new Promise((r) => setTimeout(r, 400));
     expect(sentTo('Marlowe')).toEqual([]);
+    expect(await pending()).toBe(0);
     await db.aiModel.update({ where: { id: model.e2 }, data: { enabled: true } });
+  });
+
+  it('the health page still counts a real backlog: unrestricted projects, and restricted ones that approve a usable embedding model', async () => {
+    await approve([]);
+    await db.documentChunk.updateMany({ where: { projectId: SENSITIVE }, data: { embeddingModel: null } });
+    expect(await pending()).toBe(2);
+    await approve([model.e2]); // enabled again, so these chunks are waiting for it
+    await db.documentChunk.updateMany({ where: { projectId: SENSITIVE }, data: { embeddingModel: null } });
+    expect(await pending()).toBe(2);
   });
 });

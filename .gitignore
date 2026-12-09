@@ -15,3 +15,4 @@ test-results/
 .venv/
 __pycache__/
 packages/database/src/generated/
+backups/

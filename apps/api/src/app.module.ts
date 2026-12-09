@@ -5,6 +5,8 @@ import { AdminAiService } from './ai/admin-ai.service';
 import { AdminTools } from './ai/admin-tools';
 import { ModelGateway, RoutingGateway } from './ai/model-gateway';
 import { UsageService } from './usage/usage.service';
+import { CreativeController } from './creative/creative.controller';
+import { CreativeService } from './creative/creative.service';
 import { InsightsController } from './usage/insights.controller';
 import { InsightsService } from './usage/insights.service';
 import { ModelsController } from './ai/models.controller';
@@ -35,7 +37,7 @@ import { UsersService } from './users/users.service';
 
 // shortcut: one module while the API is small; split into feature modules when chat/models arrive (Phase 5).
 @Module({
-  controllers: [AuthController, UsersController, ProjectsController, AgentsController, ModelsController, AdminAiController, GuidelinesController, ChatController, DocumentsController, HealthController, InsightsController],
+  controllers: [AuthController, UsersController, ProjectsController, AgentsController, ModelsController, AdminAiController, GuidelinesController, ChatController, DocumentsController, HealthController, InsightsController, CreativeController],
   providers: [
     { provide: ENV, useFactory: () => loadEnv() },
     PrismaService,
@@ -50,6 +52,7 @@ import { UsersService } from './users/users.service';
     ModelsService,
     UsageService,
     InsightsService,
+    CreativeService,
     AdminTools,
     AdminAiService,
     GuidelinesService,

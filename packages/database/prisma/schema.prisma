@@ -37,6 +37,8 @@ model Organization {
   usageEvents        UsageEvent[]
   modelPrices        ModelPrice[]
   usageLimits        UsageLimit[]
+  creativeAssets     CreativeAsset[]
+  creativeJobs       CreativeJob[]
 
   @@map("organizations")
 }
@@ -60,6 +62,8 @@ model User {
   usageEvents                UsageEvent[]
   pricesCreated              ModelPrice[]        @relation("PriceCreator")
   limitsCreated              UsageLimit[]        @relation("LimitCreator")
+  assetsCreated              CreativeAsset[]     @relation("AssetCreator")
+  creativeJobs               CreativeJob[]       @relation("JobUser")
   sessions                   Session[]
   auditLogs                  AuditLog[]
   projectMemberships         ProjectMember[]     @relation("ProjectMemberUser")
@@ -245,6 +249,8 @@ model Project {
   guidelines     Guideline[]
   conversations  Conversation[]
   documents      Document[]
+  creativeAssets CreativeAsset[]
+  creativeJobs   CreativeJob[]
 
   @@unique([organizationId, id])
   @@index([organizationId, status])
@@ -409,6 +415,8 @@ model AiModel {
   conversations  Conversation[]
   usageEvents    UsageEvent[]
   prices         ModelPrice[]
+  creativeAssets CreativeAsset[]
+  creativeJobs   CreativeJob[]
 
   @@unique([organizationId, modelId])
   @@unique([organizationId, id])
@@ -637,6 +645,8 @@ model ChatMessage {
   completionTokens Int?              @map("completion_tokens")
   /// Sources the answer was given: [{ n, documentId, title, location }] (ids and titles only, no document text).
   citations        Json?
+  /// An action the agent proposed (e.g. generate an image); nothing runs until the user approves it.
+  proposal         Json?
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
   conversation     Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -830,4 +840,115 @@ model UsageLimit {
   @@index([organizationId])
   @@index([createdById])
   @@map("usage_limits")
+}
+
+// ---- Creative Studio (Phase 7) ----
+
+enum AssetKind {
+  GENERATED
+  EDITED
+  VARIATION
+  UPLOAD
+}
+
+/// An image in a project's library. Edits and variations are new assets pointing at their parent: originals are never changed.
+model CreativeAsset {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  projectId      String          @map("project_id") @db.Uuid
+  createdById    String          @map("created_by_id") @db.Uuid
+  title          String
+  kind           AssetKind
+  /// File under STORAGE_DIR (random UUID).
+  storageKey     String          @map("storage_key")
+  mimeType       String          @map("mime_type")
+  sizeBytes      Int             @map("size_bytes")
+  width          Int?
+  height         Int?
+  prompt         String?
+  negativePrompt String?         @map("negative_prompt")
+  /// Generation settings: aspect ratio, seed, strength, which brand context was applied.
+  params         Json            @default("{}")
+  /// Attribution: which model made it (copied, so it survives registry changes).
+  aiModelId      String?         @map("ai_model_id") @db.Uuid
+  provider       String?
+  modelId        String?         @map("model_id")
+  parentId       String?         @map("parent_id") @db.Uuid
+  /// First asset of the version family (itself for originals).
+  rootId         String?         @map("root_id") @db.Uuid
+  version        Int             @default(1)
+  tags           String[]        @default([])
+  /// Latest AI creative review (structured feedback, not a compliance check).
+  review         Json?
+  reviewedAt     DateTime?       @map("reviewed_at") @db.Timestamptz(3)
+  archivedAt     DateTime?       @map("archived_at") @db.Timestamptz(3)
+  deletedAt      DateTime?       @map("deleted_at") @db.Timestamptz(3)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  project        Project         @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  createdBy      User            @relation("AssetCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  aiModel        AiModel?        @relation(fields: [aiModelId], references: [id], onDelete: SetNull)
+  parent         CreativeAsset?  @relation("AssetVersions", fields: [parentId], references: [id], onDelete: Restrict)
+  children       CreativeAsset[] @relation("AssetVersions")
+  jobsAsSource   CreativeJob[]   @relation("JobSource")
+  jobsAsResult   CreativeJob[]   @relation("JobResult")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, projectId, createdAt])
+  @@index([rootId])
+  @@index([parentId])
+  @@index([createdById])
+  @@index([aiModelId])
+  @@map("creative_assets")
+}
+
+enum CreativeJobKind {
+  GENERATE
+  EDIT
+  VARIATION
+}
+
+enum CreativeJobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+/// One image request. Runs in the API process; rows make progress, failures and history durable across restarts.
+model CreativeJob {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  projectId      String            @map("project_id") @db.Uuid
+  userId         String            @map("user_id") @db.Uuid
+  /// Set when an agent proposed the image in chat and the user approved it.
+  agentId        String?           @map("agent_id") @db.Uuid
+  kind           CreativeJobKind
+  status         CreativeJobStatus @default(QUEUED)
+  aiModelId      String?           @map("ai_model_id") @db.Uuid
+  /// The prompt as written by the user (brand context is added at run time and recorded in params).
+  prompt         String
+  params         Json              @default("{}")
+  sourceAssetId  String?           @map("source_asset_id") @db.Uuid
+  resultAssetId  String?           @unique @map("result_asset_id") @db.Uuid
+  error          String?
+  startedAt      DateTime?         @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?         @map("finished_at") @db.Timestamptz(3)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  project        Project           @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  user           User              @relation("JobUser", fields: [userId], references: [id], onDelete: Restrict)
+  aiModel        AiModel?          @relation(fields: [aiModelId], references: [id], onDelete: SetNull)
+  source         CreativeAsset?    @relation("JobSource", fields: [sourceAssetId], references: [id], onDelete: SetNull)
+  result         CreativeAsset?    @relation("JobResult", fields: [resultAssetId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, projectId, createdAt])
+  @@index([userId, createdAt])
+  @@index([status])
+  @@index([aiModelId])
+  @@index([sourceAssetId])
+  @@map("creative_jobs")
 }

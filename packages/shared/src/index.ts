@@ -746,3 +746,156 @@ export interface SystemHealth {
   last24h: { requests: number; failures: number; failureRate: number };
   documents: { processing: number; failed: number; chunksWithoutEmbedding: number };
 }
+
+// ---- Creative Studio (Phase 7) ----
+
+/** Pixel sizes per aspect ratio (multiples of 64, ~1 megapixel). Providers with fixed sizes pick the closest shape. */
+export const ASPECT_RATIOS = {
+  '1:1': { width: 1024, height: 1024 },
+  '16:9': { width: 1344, height: 768 },
+  '9:16': { width: 768, height: 1344 },
+  '4:3': { width: 1152, height: 896 },
+  '3:4': { width: 896, height: 1152 },
+  '3:2': { width: 1216, height: 832 },
+  '2:3': { width: 832, height: 1216 },
+} as const;
+export type AspectRatio = keyof typeof ASPECT_RATIOS;
+const aspectRatios = Object.keys(ASPECT_RATIOS) as [AspectRatio, ...AspectRatio[]];
+
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+
+const brandSchema = z
+  .object({
+    /** Add the project's published brand and design guidelines to the prompt. */
+    guidelines: z.boolean().default(true),
+    /** Campaign or brief context, e.g. "Spring sale, audience: first-time buyers". */
+    campaign: optionalText(500).default(null),
+  })
+  .default({ guidelines: true, campaign: null });
+
+export const generateImageSchema = z.object({
+  projectId: z.uuid(),
+  /** Registry id of an image model; null = the first image model you may use. */
+  modelId: z.uuid().nullable().default(null),
+  prompt: z.string().trim().min(3).max(2000),
+  negativePrompt: optionalText(500).default(null),
+  aspectRatio: z.enum(aspectRatios).default('1:1'),
+  seed: z.coerce.number().int().min(0).max(2 ** 31 - 1).optional(),
+  brand: brandSchema,
+  title: optionalText(120).default(null),
+});
+export type GenerateImageInput = z.infer<typeof generateImageSchema>;
+
+export const editImageSchema = z.object({
+  modelId: z.uuid().nullable().default(null),
+  /** EDIT changes the image as the prompt says; VARIATION keeps the subject and explores alternatives. */
+  kind: z.enum(['EDIT', 'VARIATION']).default('EDIT'),
+  /** Required for edits; variations reuse the source prompt when empty. */
+  prompt: optionalText(2000).default(null),
+  /** How far the result may move from the source, 0.1 (subtle) to 1 (free). */
+  strength: z.coerce.number().min(0.1).max(1).default(0.6),
+  brand: brandSchema,
+});
+export type EditImageInput = z.infer<typeof editImageSchema>;
+
+export const updateAssetSchema = z
+  .object({
+    title: z.string().trim().min(1).max(120),
+    tags: z.array(z.string().trim().toLowerCase().min(1).max(40)).max(20),
+    archived: z.boolean(),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
+export type UpdateAssetInput = z.infer<typeof updateAssetSchema>;
+
+export const assetQuerySchema = z.object({
+  projectId: z.uuid().optional(),
+  q: z.string().trim().max(200).optional(),
+  kind: z.enum(['GENERATED', 'EDITED', 'VARIATION', 'UPLOAD']).optional(),
+  tag: z.string().trim().toLowerCase().max(40).optional(),
+  archived: z.enum(['true', 'false']).default('false'),
+  cursor: z.uuid().optional(),
+});
+export type AssetQuery = z.infer<typeof assetQuerySchema>;
+
+export const reviewAssetSchema = z.object({ modelId: z.uuid().nullable().default(null) });
+
+export type AssetKind = 'GENERATED' | 'EDITED' | 'VARIATION' | 'UPLOAD';
+export type CreativeJobStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
+
+export interface CreativeReview {
+  summary: string;
+  /** 1 (poor) to 5 (excellent). */
+  scores: { brandAlignment: number; clarity: number; composition: number; textLegibility: number };
+  strengths: string[];
+  issues: { severity: 'low' | 'medium' | 'high'; note: string }[];
+  suggestions: string[];
+  /** Always shown: AI feedback is not a legal, accessibility or compliance review. */
+  disclaimer: string;
+  model: string;
+}
+
+export interface AssetView {
+  id: string;
+  projectId: string;
+  projectName: string;
+  title: string;
+  kind: AssetKind;
+  mimeType: string;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+  prompt: string | null;
+  negativePrompt: string | null;
+  params: Record<string, unknown>;
+  /** Attribution: model label and provider id, or null for uploads. */
+  model: { label: string | null; provider: string; modelId: string } | null;
+  createdBy: { id: string; name: string };
+  parentId: string | null;
+  rootId: string | null;
+  version: number;
+  tags: string[];
+  review: CreativeReview | null;
+  archived: boolean;
+  createdAt: string;
+  /** The caller may archive, retag or delete it (creator, project admin or project manager). */
+  canManage: boolean;
+}
+
+export interface AssetDetail extends AssetView {
+  /** Every version in the family, oldest first. */
+  versions: Pick<AssetView, 'id' | 'kind' | 'version' | 'title' | 'createdAt'>[];
+}
+
+export interface CreativeJobView {
+  id: string;
+  projectId: string;
+  kind: 'GENERATE' | 'EDIT' | 'VARIATION';
+  status: CreativeJobStatus;
+  prompt: string;
+  params: Record<string, unknown>;
+  model: { label: string; modelId: string } | null;
+  sourceAssetId: string | null;
+  resultAssetId: string | null;
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface CreativeModelOption {
+  id: string;
+  label: string;
+  provider: string;
+  capabilities: ModelCapability[];
+}
+
+/** An action an agent proposed in chat. Nothing runs until the user approves it. */
+export interface ChatProposal {
+  tool: 'generate_image';
+  prompt: string;
+  aspectRatio: AspectRatio;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  jobId: string | null;
+}

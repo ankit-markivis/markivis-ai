@@ -20,6 +20,24 @@ import type {
   AdminConversationDetail,
   AdminConversationSummary,
   AiModelView,
+  AssetDetail,
+  AssetQuery,
+  AssetView,
+  AuditLogView,
+  AuditQuery,
+  ChatMessageView,
+  CreateLimitInput,
+  CreatePriceInput,
+  CreativeJobView,
+  CreativeModelOption,
+  EditImageInput,
+  GenerateImageInput,
+  ModelPriceView,
+  SystemHealth,
+  UpdateAssetInput,
+  UsageGroup,
+  UsageLimitView,
+  UsageReport,
   ProviderStatus,
   CreateModelInput,
   UpdateModelInput,
@@ -161,6 +179,39 @@ export const api = {
   searchDocuments: (projectId: string, q: string) => call<DocumentSearchHit[]>(`/projects/${projectId}/documents/search?${new URLSearchParams({ q })}`),
   stopChat: (id: string) => call<ConversationDetail>(`/chat/conversations/${id}/stop`, { method: 'POST' }),
   unshareAgent: (id: string, shareId: string) => call<AgentDetail>(`/agents/${id}/shares/${shareId}`, { method: 'DELETE' }),
+  decideProposal: (conversationId: string, messageId: string, decision: 'approve' | 'reject') =>
+    call<ChatMessageView>(`/chat/conversations/${conversationId}/messages/${messageId}/proposal`, { method: 'POST', ...json({ decision }) }),
+  // Creative Studio
+  creativeModels: () => call<CreativeModelOption[]>('/creative/models'),
+  generateImage: (input: Partial<GenerateImageInput>) => call<CreativeJobView>('/creative/jobs', { method: 'POST', ...json(input) }),
+  editImage: (assetId: string, input: Partial<EditImageInput>) => call<CreativeJobView>(`/creative/assets/${assetId}/edits`, { method: 'POST', ...json(input) }),
+  creativeJobs: (projectId?: string) => call<CreativeJobView[]>(`/creative/jobs${projectId ? `?projectId=${projectId}` : ''}`),
+  creativeJob: (id: string) => call<CreativeJobView>(`/creative/jobs/${id}`),
+  cancelCreativeJob: (id: string) => call<CreativeJobView>(`/creative/jobs/${id}/cancel`, { method: 'POST' }),
+  assets: (q: Partial<Record<keyof AssetQuery, string>>) =>
+    call<{ items: AssetView[]; nextCursor: string | null }>(`/creative/assets?${new URLSearchParams(Object.entries(q).filter(([, v]) => !!v) as [string, string][])}`),
+  asset: (id: string) => call<AssetDetail>(`/creative/assets/${id}`),
+  updateAsset: (id: string, patch: UpdateAssetInput) => call<AssetView>(`/creative/assets/${id}`, { method: 'PATCH', ...json(patch) }),
+  deleteAsset: (id: string) => call<void>(`/creative/assets/${id}`, { method: 'DELETE' }),
+  reviewAsset: (id: string, modelId: string | null) => call<AssetDetail>(`/creative/assets/${id}/review`, { method: 'POST', ...json({ modelId }) }),
+  uploadAsset: async (projectId: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(`/api/projects/${projectId}/creative/assets`, { method: 'POST', body: form });
+    if (!res.ok) throw res.status === 413 ? new ApiError(413, { message: 'Images can be at most 15 MB' }) : await failure(res);
+    return (await res.json()) as AssetView;
+  },
+  assetUrl: (id: string, download = false) => `/api/creative/assets/${id}/file${download ? '?download=1' : ''}`,
+  // Usage, pricing, limits, audit, health
+  prices: (modelId: string) => call<ModelPriceView[]>(`/models/${modelId}/prices`),
+  addPrice: (modelId: string, input: Partial<CreatePriceInput>) => call<ModelPriceView[]>(`/models/${modelId}/prices`, { method: 'POST', ...json(input) }),
+  limits: () => call<UsageLimitView[]>('/admin/limits'),
+  addLimit: (input: CreateLimitInput) => call<UsageLimitView[]>('/admin/limits', { method: 'POST', ...json(input) }),
+  deleteLimit: (id: string) => call<void>(`/admin/limits/${id}`, { method: 'DELETE' }),
+  usage: (from: string, to: string, groupBy: UsageGroup) => call<UsageReport>(`/analytics/usage?${new URLSearchParams({ from, to, groupBy })}`),
+  auditLog: (q: Partial<Record<keyof AuditQuery, string>>) =>
+    call<{ items: AuditLogView[]; nextCursor: string | null }>(`/admin/audit?${new URLSearchParams(Object.entries(q).filter(([, v]) => !!v) as [string, string][])}`),
+  systemHealth: () => call<SystemHealth>('/admin/system'),
 };
 
 /** Turns an error response into a short sentence for the user. */

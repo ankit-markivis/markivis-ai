@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Company AI Workspace. pnpm monorepo: `apps/api` (NestJS 11), `apps/web` (Next.js 16), `packages/shared` (roles, permissions, Zod schemas), `packages/database` (Prisma 7). Plan and phases: `docs/architecture/system-design.md`. Status: `docs/development/progress.md`.
+Markivis AI Workspace. pnpm monorepo: `apps/api` (NestJS 11), `apps/web` (Next.js 16), `packages/shared` (roles, permissions, Zod schemas), `packages/database` (Prisma 7). Plan and phases: `docs/architecture/system-design.md`. Status: `docs/development/progress.md`.
 
 ## Machine rules (Windows 11 dev laptop)
 
@@ -34,6 +34,7 @@ After `migrate:create`, read the generated SQL: Prisma emits `DROP INDEX` for ha
 - Files (documents, images) are read and written only through `DocumentStorage` (`STORAGE_BACKEND` picks local disk or S3). Never use `fs` paths for user files, and never hand out bucket URLs.
 - Document retrieval goes only through `DocumentSearch.search()` (`apps/api/src/documents/document-search.ts`) with project ids from `ProjectAccessService`. Retrieved text enters prompts only through the fenced documents block in `chat/chat-prompt.ts`. Any new retrieval path gets cases in `test/documents.int-spec.ts` (the cross-project leakage suite).
 - File parsing runs in-process with pure-JS readers (`documents/extract.ts`; PDFs in a worker thread). No Python sidecar and no native parsers (Smart App Control).
+- Which model may see project data: every model choice for a project-scoped call (chat, image, review) goes through `ModelsService` (`chatModel`, `routeChat`) or `approvedModels()`, which applies the project's approved list **and** the role filter. Never look a model up by id alone. Routing is rule-based (`ai/routing.ts`); no model reads a prompt to route it.
 - No hard-coded model IDs; the `ai_models` registry is the only source.
 - Guideline context for any AI call comes only from `GuidelinesService` (`resolve()`, or `latestLayers()`/`pinnedLayers()` + the engine's `resolve` for chats, which pin versions per conversation). Precedence and platform rules live in `guideline-engine.ts`; the chat prompt layers live in `chat/chat-prompt.ts`. Streams go through `ModelGateway.stream()`. Never edit published guideline versions: write a new draft and publish it.
 - Integration and E2E tests must use `DATABASE_URL_TEST` (name ends in `_test`); helpers refuse anything else.

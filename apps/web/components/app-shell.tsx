@@ -62,7 +62,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
     <nav aria-label="Main" className="flex h-full flex-col gap-6 px-3 py-4">
       <Link href="/" className="flex items-center gap-2 px-2 text-[15px] font-semibold tracking-tight">
         <span className="grid size-6 place-items-center rounded-md bg-accent text-[11px] font-bold text-accent-fg">AI</span>
-        Company AI
+        Markivis AI
       </Link>
       {navFor(me.permissions).map((section) => (
         <div key={section.section}>
@@ -127,7 +127,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           <button type="button" onClick={() => setOpen((o) => !o)} aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} className="rounded-md p-1.5 hover:bg-surface-2">
             {open ? <X className="size-5" /> : <Menu className="size-5" />}
           </button>
-          <span className="font-semibold">Company AI</span>
+          <span className="font-semibold">Markivis AI</span>
         </div>
         <main className="flex-1">{children}</main>
       </div>

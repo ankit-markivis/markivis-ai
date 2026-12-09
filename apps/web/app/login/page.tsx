@@ -15,7 +15,7 @@ export default async function LoginPage() {
       <div className="w-full max-w-sm">
         <div className="mb-8 flex items-center gap-2.5">
           <span className="grid size-8 place-items-center rounded-lg bg-accent text-xs font-bold text-accent-fg">AI</span>
-          <span className="text-lg font-semibold tracking-tight">Company AI</span>
+          <span className="text-lg font-semibold tracking-tight">Markivis AI</span>
         </div>
         <div className="rounded-xl border border-line bg-surface p-6 shadow-sm">
           <h1 className="text-base font-semibold">Sign in</h1>

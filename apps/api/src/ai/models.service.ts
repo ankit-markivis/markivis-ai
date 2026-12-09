@@ -1,11 +1,12 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@companyai/database';
-import { PROVIDER_CAPABILITIES, type AiModelView, type ChatModelOption, type CreateModelInput, type ModelProvider, type RoleKey, type UpdateModelInput } from '@companyai/shared';
+import { PROVIDER_CAPABILITIES, type AiModelView, type ChatModelOption, type CreateModelInput, type ModelProvider, type RoleKey, type RouteReason, type UpdateModelInput } from '@companyai/shared';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsageService } from '../usage/usage.service';
 import { ModelGateway } from './model-gateway';
+import { pickByTier } from './routing';
 
 type Row = Prisma.AiModelGetPayload<object>;
 const view = (m: Row): AiModelView => ({
@@ -18,6 +19,7 @@ const view = (m: Row): AiModelView => ({
   isAdminAi: m.isAdminAi,
   isChatDefault: m.isChatDefault,
   allowedRoles: m.allowedRoles as RoleKey[],
+  tier: m.tier,
   createdAt: m.createdAt.toISOString(),
 });
 
@@ -25,6 +27,17 @@ type ModelUser = Pick<AuthUser, 'organizationId' | 'roles'>;
 
 /** Models restricted to some roles are invisible and unusable for everyone else. */
 export const roleFilter = (actor: Pick<AuthUser, 'roles'>): Prisma.AiModelWhereInput => ({ OR: [{ allowedRoles: { isEmpty: true } }, { allowedRoles: { hasSome: actor.roles } }] });
+
+/**
+ * A project's approved models as a query filter (empty list or no project = no restriction). Combine with roleFilter: both must allow.
+ * Enforced here, in the API, for every model call made on behalf of a project.
+ */
+export async function approvedModels(prisma: PrismaService, organizationId: string, projectId: string | null | undefined): Promise<Prisma.AiModelWhereInput> {
+  if (!projectId) return {};
+  const p = await prisma.db.project.findFirst({ where: { id: projectId, organizationId, deletedAt: null }, select: { allowedModelIds: true } });
+  // An AND clause, not a top-level `id`: callers spread this next to their own `id` (an explicitly requested model), which must not replace it.
+  return p?.allowedModelIds.length ? { AND: [{ id: { in: p.allowedModelIds } }] } : {};
+}
 
 @Injectable()
 export class ModelsService {
@@ -109,24 +122,55 @@ export class ModelsService {
     return this.prisma.db.aiModel.findFirst({ where: { organizationId, isAdminAi: true, enabled: true } });
   }
 
-  /** Models anyone with chat.use may pick. */
-  async chatOptions(actor: ModelUser): Promise<ChatModelOption[]> {
+  /** Models the caller may pick for a chat (in a project: only the project's approved ones). */
+  async chatOptions(actor: ModelUser, projectId?: string | null): Promise<ChatModelOption[]> {
     const rows = await this.prisma.db.aiModel.findMany({
-      where: { organizationId: actor.organizationId, enabled: true, capabilities: { has: 'CHAT' }, ...roleFilter(actor) },
+      where: { organizationId: actor.organizationId, enabled: true, capabilities: { has: 'CHAT' }, ...roleFilter(actor), ...(await approvedModels(this.prisma, actor.organizationId, projectId)) },
       orderBy: [{ isChatDefault: 'desc' }, { label: 'asc' }],
     });
     return rows.map((m) => ({ id: m.id, label: m.label, isDefault: m.isChatDefault }));
   }
 
-  /** The model to use: the requested one if it is an enabled chat model of this organization, else the default, else null. */
-  async chatModel(actor: ModelUser, ...preferred: (string | null | undefined)[]) {
-    const usable = { organizationId: actor.organizationId, enabled: true, capabilities: { has: 'CHAT' as const }, ...roleFilter(actor) };
+  private async usableChat(actor: ModelUser, projectId: string | null | undefined) {
+    return { organizationId: actor.organizationId, enabled: true, capabilities: { has: 'CHAT' as const }, ...roleFilter(actor), ...(await approvedModels(this.prisma, actor.organizationId, projectId)) };
+  }
+
+  /** The model to use: the first preferred one the caller may use here, else the default, else null. Honours the project's approved list. */
+  async chatModel(actor: ModelUser, projectId: string | null | undefined, ...preferred: (string | null | undefined)[]) {
+    const usable = await this.usableChat(actor, projectId);
     for (const id of preferred) {
       if (!id) continue;
       const m = await this.prisma.db.aiModel.findFirst({ where: { id, ...usable } });
       if (m) return m;
     }
     return this.prisma.db.aiModel.findFirst({ where: usable, orderBy: [{ isChatDefault: 'desc' }, { createdAt: 'asc' }] });
+  }
+
+  /**
+   * Chooses the model for one message. A model the user picked (or the agent's) wins whenever it is allowed here;
+   * otherwise rules pick by tier from the usable models (see routing.ts). No model reads the message to decide.
+   */
+  async routeChat(
+    actor: ModelUser,
+    projectId: string | null | undefined,
+    o: { chosen?: string | null; agent?: string | null; chars: number; sources: number },
+  ) {
+    const usable = await this.usableChat(actor, projectId);
+    for (const [id, reason] of [[o.chosen, 'chosen'], [o.agent, 'agent']] as const) {
+      if (!id) continue;
+      const model = await this.prisma.db.aiModel.findFirst({ where: { id, ...usable } });
+      if (model) return { model, reason: reason as RouteReason };
+    }
+    const rows = await this.prisma.db.aiModel.findMany({ where: usable, orderBy: [{ isChatDefault: 'desc' }, { createdAt: 'asc' }] });
+    return pickByTier(rows, o);
+  }
+
+  /** The error for "no model can answer": names the project approval when that is the reason. */
+  async noModelError(organizationId: string, projectId: string | null | undefined) {
+    const restricted = Object.keys(await approvedModels(this.prisma, organizationId, projectId)).length > 0;
+    return new ConflictException(
+      restricted ? 'None of the models approved for this project are available to you. Ask a project manager to approve a model.' : 'No chat model is set up yet. A Super Admin can add one under Models.',
+    );
   }
 
   private async find(actor: AuthUser, id: string) {

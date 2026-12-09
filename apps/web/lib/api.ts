@@ -55,6 +55,7 @@ import type {
   UpdateProjectInput,
   UpdateUserInput,
   UserSummary,
+  ProjectModelOption,
 } from '@companyai/shared';
 
 export class ApiError extends Error {
@@ -159,7 +160,7 @@ export const api = {
   agentVersions: (id: string) => call<AgentVersionView[]>(`/agents/${id}/versions`),
   restoreAgentVersion: (id: string, version: number) => call<AgentDetail>(`/agents/${id}/versions/${version}/restore`, { method: 'POST' }),
   shareAgent: (id: string, input: ShareAgentInput) => call<AgentDetail>(`/agents/${id}/shares`, { method: 'POST', ...json(input) }),
-  chatModels: () => call<ChatModelOption[]>('/chat/models'),
+  chatModels: (projectId?: string) => call<ChatModelOption[]>(`/chat/models${projectId ? `?projectId=${projectId}` : ''}`),
   conversations: (q?: string) => call<ConversationSummary[]>(`/chat/conversations${q ? `?${new URLSearchParams({ q })}` : ''}`),
   messageFeedback: (conversationId: string, messageId: string, rating: 'up' | 'down' | null) =>
     call<ChatMessageView>(`/chat/conversations/${conversationId}/messages/${messageId}/feedback`, { method: 'PUT', ...json({ rating }) }),
@@ -184,7 +185,8 @@ export const api = {
   decideProposal: (conversationId: string, messageId: string, decision: 'approve' | 'reject') =>
     call<ChatMessageView>(`/chat/conversations/${conversationId}/messages/${messageId}/proposal`, { method: 'POST', ...json({ decision }) }),
   // Creative Studio
-  creativeModels: () => call<CreativeModelOption[]>('/creative/models'),
+  creativeModels: (projectId?: string) => call<CreativeModelOption[]>(`/creative/models${projectId ? `?projectId=${projectId}` : ''}`),
+  projectModelRegistry: () => call<ProjectModelOption[]>('/projects/model-registry'),
   generateImage: (input: Partial<GenerateImageInput>) => call<CreativeJobView>('/creative/jobs', { method: 'POST', ...json(input) }),
   editImage: (assetId: string, input: Partial<EditImageInput>) => call<CreativeJobView>(`/creative/assets/${assetId}/edits`, { method: 'POST', ...json(input) }),
   creativeJobs: (projectId?: string) => call<CreativeJobView[]>(`/creative/jobs${projectId ? `?projectId=${projectId}` : ''}`),

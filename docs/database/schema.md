@@ -66,6 +66,9 @@ Design note: sections are a field on the rule rather than a separate table (one 
 
 | Table | Purpose | Key constraints |
 |---|---|---|
+| `ai_models.tier` | `LIGHT` / `STANDARD` (default) / `ADVANCED`: routing hint for chats where nobody picked a model | — |
+| `projects.allowed_model_ids` | Models the project may use (chat and image); empty = no restriction. Changed only by `projects.manage` | uuid[]; checked against `ai_models` of the organization in the API |
+| `chat_messages.route_reason` | Why a model answered: `chosen`, `agent`, `short`, `long`, `default` (a code, never text) | nullable |
 | `ai_models.is_chat_default` | The model new chats use when none is chosen | **Partial unique index: one chat default per organization** |
 | `agents.model_id` | The agent's model; null = chat default | FK to `ai_models`, `ON DELETE SET NULL` |
 | `conversations` | A user's chat: `user_id`, optional `project_id` and `agent_id`, `model_id` (null = default), `title`, `instructions` (task instructions), `deleted_at` | Composite FKs through `organization_id`; model `SET NULL` on delete |

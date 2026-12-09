@@ -1,4 +1,4 @@
-# System Design — Company AI Workspace (proposal, Phase 0)
+# System Design — Markivis AI Workspace (proposal, Phase 0)
 
 Status: **approved 2026-12-03; Phases 1–4 and the agent builder (2b) implemented (Phase 3 awaits a live model token).** Decisions log: [decisions.md](decisions.md). Machine facts are in [environment-audit.md](environment-audit.md).
 

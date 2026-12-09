@@ -12,6 +12,7 @@ import { KIND_LABEL, PROJECT_ROLE_LABEL, StatusBadge, Tag } from './labels';
 import { ProjectGuidelines } from '../guidelines/project-guidelines';
 import { ProjectForm } from './project-form';
 import { ProjectDocuments } from '../documents/project-documents';
+import { ProjectModels } from './project-models';
 
 export function Panel({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
@@ -141,6 +142,9 @@ export function ProjectWorkspace({ id }: { id: string }) {
             </Panel>
             <Panel title="Guidelines">
               <ProjectGuidelines projectId={p.id} departmentIds={p.departments.map((d) => d.id)} />
+            </Panel>
+            <Panel title="Approved AI models">
+              <ProjectModels project={p} onSaved={load} />
             </Panel>
             <Panel title="Work with AI">
               <div className="grid gap-2">

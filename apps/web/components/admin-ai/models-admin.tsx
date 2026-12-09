@@ -1,6 +1,6 @@
 'use client';
 
-import { MODEL_CAPABILITIES, PROVIDER_LABEL, ROLE_KEYS, type AiModelView, type ModelPriceView, type RoleKey, type ModelCapability, type ModelProvider, type ProviderStatus } from '@companyai/shared';
+import { MODEL_CAPABILITIES, MODEL_TIERS, PROVIDER_LABEL, ROLE_KEYS, TIER_LABEL, type AiModelView, type ModelTier, type ModelPriceView, type RoleKey, type ModelCapability, type ModelProvider, type ProviderStatus } from '@companyai/shared';
 import { Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
@@ -137,6 +137,7 @@ function ModelSettings({ m, onSaved }: { m: AiModelView; onSaved: () => unknown 
   const [prices, setPrices] = useState<ModelPriceView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [roles, setRoles] = useState<RoleKey[]>(m.allowedRoles);
+  const [tier, setTier] = useState<ModelTier>(m.tier);
   const load = () => api.prices(m.id).then(setPrices, (e: Error) => setError(e.message));
 
   async function save(action: () => Promise<unknown>) {
@@ -150,9 +151,27 @@ function ModelSettings({ m, onSaved }: { m: AiModelView; onSaved: () => unknown 
 
   return (
     <details className="mt-3 text-[13px]" onToggle={(e) => (e.currentTarget.open && !prices ? void load() : undefined)}>
-      <summary className="cursor-pointer text-xs font-medium text-muted hover:text-fg">Pricing and access</summary>
+      <summary className="cursor-pointer text-xs font-medium text-muted hover:text-fg">Pricing, routing and access</summary>
       <div className="mt-3 grid gap-4">
         {error && <Alert>{error}</Alert>}
+        {m.capabilities.includes('CHAT') && (
+          <fieldset className="grid gap-1.5">
+            <legend className="mb-1 font-medium">Automatic routing</legend>
+            <p className="text-xs text-muted">
+              When someone does not pick a model, short questions go to a Light model and very long ones to an Advanced model; everything else uses the default. Nothing reads the message to decide. If no model has a tier, the default is always used.
+            </p>
+            <div className="flex items-center gap-2">
+              <Select aria-label="Routing tier" value={tier} onChange={(e) => setTier(e.target.value as ModelTier)}>
+                {MODEL_TIERS.map((t) => (
+                  <option key={t} value={t}>{TIER_LABEL[t]}</option>
+                ))}
+              </Select>
+              <Button size="sm" variant="outline" disabled={tier === m.tier} onClick={() => save(async () => (await api.updateModel(m.id, { tier }), await onSaved()))}>
+                Save tier
+              </Button>
+            </div>
+          </fieldset>
+        )}
         <fieldset className="grid gap-1.5">
           <legend className="mb-1 font-medium">Who may use it</legend>
           <p className="text-xs text-muted">Nobody ticked means every role.</p>

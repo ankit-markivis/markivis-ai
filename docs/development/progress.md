@@ -75,6 +75,12 @@ Last updated: 2026-12-09. Branch `feat/phases-7-9` (not pushed). Baseline audit:
 - Amazon Bedrock (Converse API) and Google Vertex AI adapters: see `docs/deployment/cloud-model-providers.md`. Tested against local fake servers (real AWS SDK requests, bearer and SigV4 auth); **not yet run against real Bedrock or Vertex** (no credentials).
 - Not done: live calls to any provider (no credentials); Bedrock/Vertex embeddings and images.
 
+**Model routing and approved models (2026-12-09)**
+
+- Per-project approved models (chat, image, review), enforced in the API; only `projects.manage` changes it. Rule-based routing by model tier (light / standard / advanced) when nobody picked a model, with the reason recorded and shown. Details: `docs/operations/model-routing.md`.
+- App renamed to **Markivis AI** (visible name only; the internal package scope `@companyai/*` and the repo folder are unchanged).
+- Not done: a router *model*, prompt redaction, per-department default models.
+
 **Phase 8 — Usage, pricing, limits, analytics**
 
 - Every AI call (chat, Admin AI, embeddings, images, reviews, model tests) records a `usage_events` row: who, project, agent, model, provider, tokens, images, latency, outcome, estimated cost. Append-only.

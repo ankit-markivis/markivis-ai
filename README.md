@@ -1,4 +1,4 @@
-# Company AI Workspace
+# Markivis AI Workspace
 
 Internal, multi-user, multi-project AI workspace for the agency: project-aware chat, guideline engine, RAG, Creative Studio and a Super Admin AI control plane. Runs natively on Windows 11 (no Docker, no WSL); designed to move to a private Linux server later.
 

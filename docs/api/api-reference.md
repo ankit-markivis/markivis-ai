@@ -40,8 +40,9 @@ Visibility: Super Admins (`projects.manage`) see every project of their organiza
 |---|---|---|---|---|
 | GET | `/projects` | signed in | — | `ProjectSummary[]` visible to the caller, most recently updated first |
 | POST | `/projects` | `projects.manage` | `{ name (2–120), kind: CLIENT\|INTERNAL, clientName (required for CLIENT), description?, departmentIds[] }` | `201 ProjectDetail`; `409` name taken (case-insensitive, per organization) |
+| GET | `/projects/model-registry` | `projects.manage` | — | `ProjectModelOption[]`: enabled chat/image/vision models a project manager may approve |
 | GET | `/projects/:id` | member or `projects.manage` | — | `ProjectDetail` incl. `members[]` and `access` |
-| PATCH | `/projects/:id` | project ADMIN or `projects.manage` | any of `{ name, kind, clientName, description, status, departmentIds }` | `200 ProjectDetail` |
+| PATCH | `/projects/:id` | project ADMIN or `projects.manage` | any of `{ name, kind, clientName, description, status, departmentIds, allowedModelIds }`. `allowedModelIds` (approved models; empty = no restriction) needs `projects.manage`, else 403; ids must be registered models of the organization, else 400 | `200 ProjectDetail` (incl. `allowedModelIds`) |
 | DELETE | `/projects/:id` | `projects.manage` | — | `204` (soft delete; name becomes free) |
 | PUT | `/projects/:id/members/:userId` | MEMBER role: project ADMIN or `projects.manage`. ADMIN role (or changing an admin): `projects.manage` | `{ role: ADMIN\|MEMBER }` | `200 ProjectDetail`. `400` if the user is disabled, or is made ADMIN without a global Project Admin/Super Admin role. `404` for users of another organization |
 | DELETE | `/projects/:id/members/:userId` | same rule as PUT, based on the member's current role | — | `204`; access ends immediately |
@@ -122,7 +123,7 @@ A conversation belongs to the user who created it; anyone else gets `404`. A pro
 
 | Method | Path | Body | Result |
 |---|---|---|---|
-| GET | `/chat/models` | — | `[{ id, label, isDefault }]`: enabled CHAT models, default first |
+| GET | `/chat/models?projectId=` | — | `[{ id, label, isDefault }]`: enabled CHAT models the role may use, default first. With `projectId`: only that project's approved models (404 if no access) |
 | GET | `/chat/conversations` | — | `ConversationSummary[]` (own, not deleted, project still accessible), newest first (100) |
 | POST | `/chat/conversations` | `{ projectId?, agentId?, modelId?, instructions? (≤2000) }` | `201 ConversationDetail`; pins the latest published guidelines (company + the user's departments + project). With an agent: its model, and its project if it has the project-guidelines tool **and** the caller can access that project. `409` no chat model, `400` model not usable, `404` project/agent not accessible |
 | GET | `/chat/conversations/:id` | — | `ConversationDetail { …summary, model, instructions, messages[], context{ pinned[], latest[], stale, notes[] } }` |
@@ -155,7 +156,7 @@ Everything is project-scoped: a project the caller cannot access is `404`. Jobs 
 
 | Method | Path | Body | Result |
 |---|---|---|---|
-| GET | `/creative/models` | — | `CreativeModelOption[]`: enabled IMAGE and VISION models the caller's role may use |
+| GET | `/creative/models?projectId=` | — | `CreativeModelOption[]`: enabled IMAGE and VISION models the caller's role may use (with `projectId`: only the project's approved ones) |
 | POST | `/creative/jobs` | `{ projectId, prompt (3–2000), negativePrompt?, aspectRatio, modelId?, seed?, title?, brand: { guidelines, campaign? } }` | `202 CreativeJobView`. `429` over a limit or 2 active jobs; `409` no image model |
 | GET | `/creative/jobs` / `/creative/jobs/:id` | — | Own jobs, newest first / one job |
 | POST | `/creative/jobs/:id/cancel` | — | `200 CreativeJobView` (CANCELLED) |

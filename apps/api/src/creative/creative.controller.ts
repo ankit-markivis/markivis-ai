@@ -29,8 +29,8 @@ export class CreativeController {
   constructor(private readonly creative: CreativeService) {}
 
   @Get('creative/models')
-  models(@CurrentUser() actor: AuthUser) {
-    return this.creative.models(actor);
+  models(@CurrentUser() actor: AuthUser, @Query('projectId', new ParseUUIDPipe({ optional: true })) projectId?: string) {
+    return this.creative.models(actor, projectId);
   }
 
   /** Starts a generation; poll GET creative/jobs/:id for progress. */

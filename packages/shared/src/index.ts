@@ -108,6 +108,8 @@ export const updateProjectSchema = z
     description: optionalText(4000).optional(),
     status: z.enum(PROJECT_STATUSES).optional(),
     departmentIds: z.array(z.uuid()).max(20).optional(),
+    /** Models the project may use (chat and image). Empty = every model the user's role allows. Project managers only. */
+    allowedModelIds: z.array(z.uuid()).max(100).optional(),
   })
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
@@ -297,6 +299,14 @@ const modelFields = {
   capabilities: z.array(z.enum(MODEL_CAPABILITIES)).min(1).max(MODEL_CAPABILITIES.length),
 };
 /** Model providers the server can route to. Which ones work depends on server configuration (see ProviderStatus). */
+/** Routing hint for chats where nobody picked a model: short questions use LIGHT models, long or heavy ones ADVANCED. */
+export const MODEL_TIERS = ['LIGHT', 'STANDARD', 'ADVANCED'] as const;
+export type ModelTier = (typeof MODEL_TIERS)[number];
+export const TIER_LABEL: Record<ModelTier, string> = { LIGHT: 'Light (fast, cheap)', STANDARD: 'Standard', ADVANCED: 'Advanced (strongest)' };
+/** Why a model answered. Codes, not text: the UI words them. */
+export const ROUTE_REASONS = ['chosen', 'agent', 'short', 'long', 'default'] as const;
+export type RouteReason = (typeof ROUTE_REASONS)[number];
+
 export const MODEL_PROVIDERS = ['huggingface', 'openai', 'anthropic', 'gemini', 'bedrock', 'vertex', 'openai_compatible'] as const;
 export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
 export const PROVIDER_LABEL: Record<ModelProvider, string> = {
@@ -331,6 +341,7 @@ export const createModelSchema = z
   .object({
     provider: z.enum(MODEL_PROVIDERS).default('huggingface'),
     modelId: z.string().trim().min(1).max(200),
+    tier: z.enum(MODEL_TIERS).optional(), // new models start STANDARD
     ...modelFields,
   })
   .superRefine((v, ctx) => {
@@ -347,7 +358,7 @@ export const createModelSchema = z
 export type CreateModelInput = z.infer<typeof createModelSchema>;
 
 export const updateModelSchema = z
-  .object({ ...modelFields, enabled: z.boolean(), isAdminAi: z.boolean(), isChatDefault: z.boolean(), allowedRoles: z.array(z.enum(ROLE_KEYS)).max(ROLE_KEYS.length) })
+  .object({ ...modelFields, enabled: z.boolean(), isAdminAi: z.boolean(), isChatDefault: z.boolean(), tier: z.enum(MODEL_TIERS), allowedRoles: z.array(z.enum(ROLE_KEYS)).max(ROLE_KEYS.length) })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 export type UpdateModelInput = z.infer<typeof updateModelSchema>;
@@ -363,6 +374,7 @@ export interface AiModelView {
   isChatDefault: boolean;
   /** Roles allowed to use the model; empty = everyone. */
   allowedRoles: RoleKey[];
+  tier: ModelTier;
   createdAt: string;
 }
 
@@ -405,6 +417,8 @@ export interface ChatMessageView {
   proposal: ChatProposal | null;
   /** The owner's rating of an assistant answer. */
   feedback: 'up' | 'down' | null;
+  /** Why this model answered (null for older messages). */
+  routeReason: RouteReason | null;
   createdAt: string;
 }
 
@@ -569,11 +583,21 @@ export interface AgentVersionView {
   snapshot: { name: string; description: string | null; instructions: string; conversationStarters: string[]; projectId: string | null; tools: AgentToolKey[]; modelId?: string | null };
 }
 
+/** A model a project manager can approve for a project. */
+export interface ProjectModelOption {
+  id: string;
+  label: string;
+  provider: string;
+  capabilities: ModelCapability[];
+}
+
 export interface ProjectDetail extends Omit<ProjectSummary, 'myRole' | 'memberCount'> {
   description: string | null;
   createdAt: string;
   members: { userId: string; name: string; email: string; role: ProjectRole; status: 'ACTIVE' | 'DISABLED' }[];
   access: ProjectAccess;
+  /** Approved model ids; empty = no project restriction. */
+  allowedModelIds: string[];
 }
 
 export interface Me {

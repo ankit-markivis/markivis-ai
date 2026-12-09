@@ -1,6 +1,6 @@
 'use client';
 
-import type { AgentDetail, ChatMessageView, CreativeJobView, ChatModelOption, ConversationDetail, ConversationSummary, ProjectSummary } from '@companyai/shared';
+import type { AgentDetail, ChatMessageView, RouteReason, CreativeJobView, ChatModelOption, ConversationDetail, ConversationSummary, ProjectSummary } from '@companyai/shared';
 import { BookOpenCheck, MessageSquare, Plus, RefreshCw, RotateCcw, Search, Send, Sparkles, Square, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -12,6 +12,14 @@ import { Alert, inputClass, Select } from '../ui/field';
 import { CopyButton, Markdown } from './markdown';
 
 const STATUS_NOTE: Partial<Record<ChatMessageView['status'], string>> = { STOPPED: 'Stopped', FAILED: 'Failed' };
+/** Why a model answered, in words (the API sends a code). */
+const ROUTE_NOTE: Record<RouteReason, string> = {
+  chosen: 'the model you chose',
+  agent: "the agent's model",
+  short: 'short question, fast model',
+  long: 'long request, advanced model',
+  default: 'default model',
+};
 
 function Message({ m, conversationId, onChange, onAskAgain }: { m: ChatMessageView; conversationId: string; onChange: (m: ChatMessageView) => void; onAskAgain?: () => void }) {
   const note = STATUS_NOTE[m.status];
@@ -38,6 +46,11 @@ function Message({ m, conversationId, onChange, onAskAgain }: { m: ChatMessageVi
             <button type="button" onClick={onAskAgain} className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] text-muted hover:text-fg">
               <RotateCcw className="size-3.5" aria-hidden /> Ask again
             </button>
+          )}
+          {m.model && m.routeReason && (
+            <span className="ml-2 text-[11px] text-muted" title="Why this model answered">
+              {m.model} · {ROUTE_NOTE[m.routeReason]}
+            </span>
           )}
         </div>
       )}
@@ -166,9 +179,18 @@ export function ChatWorkspace({ agentId, projectId, canManageModels }: { agentId
   const [query, setQuery] = useState('');
   const refreshList = useCallback(() => api.conversations(query.trim() || undefined).then(setList, () => undefined), [query]);
   useEffect(() => {
-    api.chatModels().then(setModels, (e: Error) => setError(e.message));
     api.projects().then(setProjects, () => undefined);
   }, []);
+  // A project may approve only some models: offer just those, and drop a pick that is no longer offered.
+  useEffect(() => {
+    api.chatModels(setup.projectId || undefined).then(
+      (list) => {
+        setModels(list);
+        setSetup((s) => (s.modelId && !list.some((m) => m.id === s.modelId) ? { ...s, modelId: '' } : s));
+      },
+      (e: Error) => setError(e.message),
+    );
+  }, [setup.projectId]);
   useEffect(() => {
     const t = setTimeout(() => void refreshList(), 250); // debounce typing in the search box
     return () => clearTimeout(t);
@@ -348,7 +370,7 @@ export function ChatWorkspace({ agentId, projectId, canManageModels }: { agentId
                   <div className="grid gap-1.5">
                     <label htmlFor="chat-model" className="text-[13px] font-medium">Model</label>
                     <Select id="chat-model" className="w-full" value={setup.modelId} onChange={(e) => setSetup({ ...setup, modelId: e.target.value })}>
-                      <option value="">{agent?.model ? `Agent's model (${agent.model.label})` : 'Default'}</option>
+                      <option value="">{agent?.model ? `Agent's model (${agent.model.label})` : 'Automatic (best fit)'}</option>
                       {models?.map((m) => (
                         <option key={m.id} value={m.id}>{m.label}{m.isDefault ? ' (default)' : ''}</option>
                       ))}

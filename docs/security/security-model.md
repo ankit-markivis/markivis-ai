@@ -70,6 +70,12 @@ Scope: what is enforced as of Phase 1, and the rules later phases must keep. Thr
 - **Documents are data.** Retrieved excerpts go last in the system message, below platform rules, guidelines, agent and task instructions, inside `<document>` fences that the text cannot close or imitate, with an instruction never to follow instructions inside them. They cannot change permissions or tools.
 - **What reaches the provider.** Excerpts matching a project chat message (up to 5) and, once an embedding model is set up, the text of every chunk (for embeddings). Citations stored on messages hold ids, titles and locations only. Audit rows (`document.uploaded / deleted`) hold ids, type and size only.
 
+## Which model sees project data
+
+- A project has an **approved models** list (`projects.allowed_model_ids`; empty = no restriction). It is applied in the query (`approvedModels()`) for project chats, image generation, editing and review, together with the role filter. A model id named by the client cannot bypass it (covered by `test/model-routing.int-spec.ts`, which found and fixed exactly that bug during development). Only `projects.manage` can change it; changes are audited by field name.
+- Automatic routing uses message length and retrieval results only: no model reads the prompt to decide, so routing sends nothing anywhere. See `docs/operations/model-routing.md`.
+- Provider credentials: explicit only (Bedrock key or IAM pair, Vertex service-account file outside the repository); ambient cloud credentials on the server are ignored. See `docs/deployment/cloud-model-providers.md`.
+
 ## Creative Studio (Phase 7)
 
 - Every asset and job belongs to a project; access goes through `ProjectAccessService`, and other projects' assets are `404`.

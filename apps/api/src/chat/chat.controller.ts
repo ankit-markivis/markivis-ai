@@ -25,8 +25,8 @@ export class ChatController {
   constructor(private readonly chat: ChatService) {}
 
   @Get('models')
-  models(@CurrentUser() actor: AuthUser) {
-    return this.chat.modelOptions(actor);
+  models(@CurrentUser() actor: AuthUser, @Query('projectId', new ParseUUIDPipe({ optional: true })) projectId?: string) {
+    return this.chat.modelOptions(actor, projectId);
   }
 
   @Get('conversations')

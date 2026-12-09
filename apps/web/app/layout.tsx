@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 
-export const metadata: Metadata = { title: { default: 'Company AI', template: '%s · Company AI' } };
+export const metadata: Metadata = { title: { default: 'Markivis AI', template: '%s · Markivis AI' } };
 
 // Runs before paint so there is no light flash in dark mode. Stored choice wins over the OS setting.
 const themeScript = `try{var t=localStorage.getItem('theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}`;

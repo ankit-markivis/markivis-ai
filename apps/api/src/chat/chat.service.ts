@@ -9,7 +9,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@companyai/database';
-import { ASPECT_RATIOS } from '@companyai/shared';
+import { ASPECT_RATIOS, type RouteReason } from '@companyai/shared';
 import type {
   AspectRatio,
   ChatMessageView,
@@ -62,6 +62,7 @@ const messageView = (m: MessageRow): ChatMessageView => ({
   citations: (m.citations as Citation[] | null) ?? [],
   proposal: (m.proposal as ChatProposal | null) ?? null,
   feedback: m.feedback === 'UP' ? 'up' : m.feedback === 'DOWN' ? 'down' : null,
+  routeReason: (m.routeReason as RouteReason | null) ?? null,
   createdAt: m.createdAt.toISOString(),
 });
 
@@ -122,8 +123,10 @@ export class ChatService {
     private readonly creative: CreativeService,
   ) {}
 
-  modelOptions(actor: AuthUser): Promise<ChatModelOption[]> {
-    return this.models.chatOptions(actor);
+  /** With a project id, only that project's approved models (404 unless the caller can access the project). */
+  async modelOptions(actor: AuthUser, projectId?: string): Promise<ChatModelOption[]> {
+    if (projectId) await this.projects.require(actor, projectId);
+    return this.models.chatOptions(actor, projectId);
   }
 
   /** The user's own conversations; `q` matches the title or any message text (case-insensitive). */
@@ -149,11 +152,11 @@ export class ChatService {
     if (input.projectId) await this.projects.require(actor, input.projectId);
     const projectId = input.projectId ?? (await this.agentProject(actor, agent));
 
-    if (input.modelId && (await this.models.chatModel(actor, input.modelId))?.id !== input.modelId) {
-      throw new BadRequestException('Choose an enabled chat model');
+    if (input.modelId && (await this.models.chatModel(actor, projectId, input.modelId))?.id !== input.modelId) {
+      throw new BadRequestException('Choose an enabled chat model that is approved for this project');
     }
-    const model = await this.models.chatModel(actor, input.modelId, agent?.modelId);
-    if (!model) throw new ConflictException('No chat model is set up yet. A Super Admin can add one under Models.');
+    const model = await this.models.chatModel(actor, projectId, input.modelId, agent?.modelId);
+    if (!model) throw await this.models.noModelError(actor.organizationId, projectId);
 
     const layers = await this.guidelines.latestLayers(actor.organizationId, projectId, await this.departmentIds(actor));
     const id = await this.prisma.db.$transaction(async (tx) => {
@@ -183,9 +186,9 @@ export class ChatService {
   }
 
   async update(actor: AuthUser, id: string, input: UpdateConversationInput): Promise<ConversationDetail> {
-    await this.own(actor, id);
-    if (input.modelId && (await this.models.chatModel(actor, input.modelId))?.id !== input.modelId) {
-      throw new BadRequestException('Choose an enabled chat model');
+    const c = await this.own(actor, id);
+    if (input.modelId && (await this.models.chatModel(actor, c.projectId, input.modelId))?.id !== input.modelId) {
+      throw new BadRequestException('Choose an enabled chat model that is approved for this project');
     }
     await this.prisma.db.conversation.update({ where: { id }, data: input });
     return this.get(actor, id);
@@ -223,9 +226,6 @@ export class ChatService {
         throw new ForbiddenException('This agent is no longer shared with you');
       });
     }
-    const model = await this.models.chatModel(actor, c.modelId, agent?.modelId);
-    if (!model) throw new ConflictException('No chat model is set up yet. A Super Admin can add one under Models.');
-    if (!this.gateway.isConnected(model.provider)) throw notConnected(model.provider);
     if (!this.perUser.allow(actor.id)) throw new HttpException('Too many messages. Please wait a minute.', HttpStatus.TOO_MANY_REQUESTS);
     await this.usage.assertWithinLimits(actor, 'CHAT', c.projectId);
     const busy = await this.prisma.db.chatMessage.findFirst({
@@ -238,6 +238,11 @@ export class ChatService {
     // Documents of the chat's project (access was re-checked by own()); an agent needs its document-search tool.
     const useDocs = !!c.projectId && (!agent || agent.tools.includes('project_documents'));
     const sources = useDocs ? (await this.documents.search(actor.organizationId, [c.projectId!], content, 5)).map((h, i) => ({ n: i + 1, ...h })) : [];
+    // The model is chosen last: the rules use the message length and how many documents were found. Nothing is sent anywhere to decide.
+    const routed = await this.models.routeChat(actor, c.projectId, { chosen: c.modelId, agent: agent?.modelId, chars: content.length, sources: sources.length });
+    if (!routed) throw await this.models.noModelError(actor.organizationId, c.projectId);
+    const { model, reason } = routed;
+    if (!this.gateway.isConnected(model.provider)) throw notConnected(model.provider);
     const system = buildSystemPrompt({
       guidelines: ctx.text,
       project: c.project && { name: c.project.name },
@@ -256,7 +261,7 @@ export class ChatService {
 
     const [userMsg, assistant] = await this.prisma.db.$transaction(async (tx) => {
       const u = await tx.chatMessage.create({ data: { conversationId: id, role: 'USER', content } });
-      const a = await tx.chatMessage.create({ data: { conversationId: id, role: 'ASSISTANT', content: '', status: 'STREAMING', model: model.modelId } });
+      const a = await tx.chatMessage.create({ data: { conversationId: id, role: 'ASSISTANT', content: '', status: 'STREAMING', model: model.modelId, routeReason: reason } });
       await tx.conversation.update({ where: { id }, data: { updatedAt: new Date(), ...(c.title === NEW_TITLE ? { title: content.slice(0, 60) } : {}) } });
       return [u, a];
     });
@@ -425,7 +430,7 @@ export class ChatService {
       this.prisma.db.chatMessage.findMany({ where: { conversationId: c.id }, orderBy: { createdAt: 'asc' } }),
       this.guidelines.pinnedLayers(c.pins.map((p) => p.guidelineVersionId)),
       this.departmentIds(actor).then((d) => this.guidelines.latestLayers(actor.organizationId, c.projectId, d)),
-      this.models.chatModel(actor, c.modelId),
+      this.models.chatModel(actor, c.projectId, c.modelId),
       c.agentId ? this.agents.runnable(actor, c.agentId).catch(() => null) : null,
     ]);
     const notes: string[] = [];

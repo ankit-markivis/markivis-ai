@@ -96,3 +96,30 @@ test.describe.serial('team chat', () => {
     await expect(sidebar.getByText('No chats match.')).toBeVisible();
   });
 });
+
+test.describe('approved models per project', () => {
+  test('a project manager approves one model; the chat for that project then offers only it', async ({ page }) => {
+    await signIn(page);
+    const origin = new URL(page.url()).origin;
+    const post = async (path: string, data: object) => {
+      const res = await page.request.post(`/api${path}`, { data, headers: { origin } });
+      expect(res.ok(), `${path}: ${res.status()}`).toBeTruthy();
+      return (await res.json()) as { id: string };
+    };
+    await post('/models', { modelId: 'e2e/second-chat', label: 'Second chat', capabilities: ['CHAT'] });
+    const project = await post('/projects', { name: 'Approved models E2E', kind: 'INTERNAL' });
+
+    await page.goto(`/projects/${project.id}`);
+    const panel = page.locator('section', { has: page.getByRole('heading', { name: 'Approved AI models' }) });
+    await expect(panel.getByText(/^No restriction:/)).toBeVisible();
+    await panel.getByLabel(/Second chat/).check();
+    await panel.getByRole('button', { name: 'Save approved models' }).click();
+    await expect(panel.getByText(/Only 1 approved model/)).toBeVisible();
+
+    await page.goto(`/chat?project=${project.id}`);
+    const model = page.getByLabel('Model', { exact: true });
+    await expect(model).toContainText('Second chat');
+    await expect(model).not.toContainText('Fake chat');
+    await expect(model).toContainText('Automatic (best fit)');
+  });
+});

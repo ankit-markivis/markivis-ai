@@ -236,6 +236,8 @@ model Project {
   clientName     String?             @map("client_name")
   description    String?
   status         ProjectStatus       @default(ACTIVE)
+  /// Models this project may use (chat and image). Empty = every model the user's role allows. Only project managers change it.
+  allowedModelIds String[]           @default([]) @map("allowed_model_ids") @db.Uuid
   createdById    String              @map("created_by_id") @db.Uuid
   createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -383,6 +385,13 @@ model AgentShare {
 
 // ---- Phase 3: model registry (minimal; extended in Phase 5) and the Super Admin AI ----
 
+/// Routing hint for chats nobody picked a model for: simple questions go to LIGHT models, long or heavy ones to ADVANCED.
+enum ModelTier {
+  LIGHT
+  STANDARD
+  ADVANCED
+}
+
 enum ModelCapability {
   CHAT
   TOOLS
@@ -406,6 +415,7 @@ model AiModel {
   isChatDefault  Boolean           @default(false) @map("is_chat_default")
   /// Role keys allowed to use this model; empty = every role. Enforced in the API.
   allowedRoles   String[]          @default([]) @map("allowed_roles")
+  tier           ModelTier         @default(STANDARD)
   createdById    String            @map("created_by_id") @db.Uuid
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -654,6 +664,8 @@ model ChatMessage {
   proposal         Json?
   /// The user's rating of an assistant answer (quality signal for admins; no free text).
   feedback         ChatFeedback?
+  /// Why this model answered: chosen | agent | short | long | default (a code, never text).
+  routeReason      String?           @map("route_reason")
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
   conversation     Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)

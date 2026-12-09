@@ -30,6 +30,13 @@ export class ProjectsController {
     return this.projects.create(actor, body);
   }
 
+  /** Models a project manager may approve for a project. Declared before ':id'. */
+  @Get('model-registry')
+  @RequirePermission('projects.manage')
+  modelRegistry(@CurrentUser() actor: AuthUser) {
+    return this.projects.modelRegistry(actor);
+  }
+
   @Get(':id')
   get(@CurrentUser() actor: AuthUser, @Param('id', uuid) id: string) {
     return this.projects.get(actor, id);

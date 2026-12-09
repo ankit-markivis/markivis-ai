@@ -27,7 +27,7 @@ import {
 } from '@companyai/shared';
 import { z } from 'zod';
 import { ModelGateway } from '../ai/model-gateway';
-import { roleFilter } from '../ai/models.service';
+import { approvedModels, roleFilter } from '../ai/models.service';
 import { notConnected } from '../ai/providers/common';
 import { AuditService } from '../audit/audit.service';
 import type { AuthUser } from '../auth/auth.types';
@@ -114,9 +114,10 @@ export class CreativeService implements OnModuleInit {
   }
 
   /** Image models (generate/edit) and vision models (review) the caller may use. */
-  async models(actor: AuthUser): Promise<CreativeModelOption[]> {
+  async models(actor: AuthUser, projectId?: string): Promise<CreativeModelOption[]> {
+    if (projectId) await this.projects.require(actor, projectId);
     const rows = await this.prisma.db.aiModel.findMany({
-      where: { organizationId: actor.organizationId, enabled: true, capabilities: { hasSome: ['IMAGE', 'VISION'] }, ...roleFilter(actor) },
+      where: { organizationId: actor.organizationId, enabled: true, capabilities: { hasSome: ['IMAGE', 'VISION'] }, ...roleFilter(actor), ...(await approvedModels(this.prisma, actor.organizationId, projectId)) },
       orderBy: { label: 'asc' },
     });
     return rows.map((m) => ({ id: m.id, label: m.label, provider: m.provider, capabilities: m.capabilities }));
@@ -126,7 +127,7 @@ export class CreativeService implements OnModuleInit {
 
   async generate(actor: AuthUser, input: GenerateImageInput, agentId: string | null = null): Promise<CreativeJobView> {
     await this.projects.require(actor, input.projectId);
-    const model = await this.model(actor, 'IMAGE', input.modelId);
+    const model = await this.model(actor, 'IMAGE', input.modelId, input.projectId);
     const { width, height } = ASPECT_RATIOS[input.aspectRatio];
     return this.enqueue(actor, model, 'GENERATE', input.projectId, input.prompt, agentId, null, {
       aspectRatio: input.aspectRatio,
@@ -142,7 +143,7 @@ export class CreativeService implements OnModuleInit {
   async edit(actor: AuthUser, assetId: string, input: EditImageInput): Promise<CreativeJobView> {
     const source = await this.visible(actor, assetId);
     if (input.kind === 'EDIT' && !input.prompt) throw new BadRequestException('Describe the change you want');
-    const model = await this.model(actor, 'IMAGE', input.modelId);
+    const model = await this.model(actor, 'IMAGE', input.modelId, source.projectId);
     const prompt = input.prompt ?? source.prompt ?? source.title;
     const w = source.width ?? 1024;
     const h = source.height ?? 1024;
@@ -426,7 +427,7 @@ export class CreativeService implements OnModuleInit {
   async review(actor: AuthUser, id: string, modelId: string | null): Promise<AssetDetail> {
     const a = await this.visible(actor, id);
     if (a.sizeBytes > MAX_REVIEW_BYTES) throw new BadRequestException('This image is too large to review (over 5 MB)');
-    const model = await this.model(actor, 'VISION', modelId);
+    const model = await this.model(actor, 'VISION', modelId, a.projectId);
     if (!this.gateway.isConnected(model.provider)) throw notConnected(model.provider);
     await this.usage.assertWithinLimits(actor, 'REVIEW', a.projectId);
     const ctx = resolve(await this.guidelines.latestLayers(actor.organizationId, a.projectId, []));
@@ -467,14 +468,14 @@ export class CreativeService implements OnModuleInit {
 
   // ---- internals ----
 
-  private async model(actor: AuthUser, capability: 'IMAGE' | 'VISION', id: string | null) {
+  private async model(actor: AuthUser, capability: 'IMAGE' | 'VISION', id: string | null, projectId: string) {
     const m = await this.prisma.db.aiModel.findFirst({
-      where: { organizationId: actor.organizationId, enabled: true, capabilities: { has: capability }, ...roleFilter(actor), ...(id ? { id } : {}) },
+      where: { organizationId: actor.organizationId, enabled: true, capabilities: { has: capability }, ...roleFilter(actor), ...(await approvedModels(this.prisma, actor.organizationId, projectId)), ...(id ? { id } : {}) },
       orderBy: { createdAt: 'asc' },
     });
     if (!m) {
       const what = capability === 'IMAGE' ? 'image generation' : 'image review (vision)';
-      throw new BadRequestException(id ? `That model is not available to you for ${what}` : `No model for ${what} is set up yet. A Super Admin can add one under Models.`);
+      throw new BadRequestException(id ? `That model is not available to you for ${what} in this project` : `No model for ${what} is set up yet. A Super Admin can add one under Models.`);
     }
     return m;
   }

@@ -27,7 +27,7 @@ test.describe.serial('creative studio and admin insights', () => {
     await form.getByRole('button', { name: 'Add model' }).click();
 
     const card = modelCard(page);
-    await card.getByText('Pricing and access').click();
+    await card.getByText('Pricing, routing and access').click();
     const price = card.getByRole('form', { name: 'New price for Fake image' });
     await price.getByLabel('Per image').fill('0.04');
     await price.getByRole('button', { name: 'Add price' }).click();

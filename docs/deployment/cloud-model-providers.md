@@ -59,4 +59,4 @@ Notes: Gemini only, through Vertex's OpenAI-compatible endpoint. Claude on Verte
 
 ## Data handling
 
-Both services are covered by your cloud account's data terms: confirm in AWS and Google's current terms that prompts are not used to train models and how long (if at all) they are logged, and set the account's logging options to match your policy. MarkAI itself stores prompts only in your database. A per-project "allowed models" restriction (so confidential projects can only use approved providers) is **not built yet**; until it is, control access with each model's allowed roles.
+Both services are covered by your cloud account's data terms: confirm in AWS and Google's current terms that prompts are not used to train models and how long (if at all) they are logged, and set the account's logging options to match your policy. Markivis AI itself stores prompts only in your database. To keep confidential projects on providers you trust, open the project and use **Approved AI models** (organization project managers only): the API then refuses every other model for that project's chats, documents and images. See `docs/operations/model-routing.md`.

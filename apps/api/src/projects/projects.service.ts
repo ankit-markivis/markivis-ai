@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@companyai/database';
-import type { CreateProjectInput, ProjectDetail, ProjectRole, ProjectSummary, UpdateProjectInput } from '@companyai/shared';
+import type { CreateProjectInput, ProjectDetail, ProjectModelOption, ProjectRole, ProjectSummary, UpdateProjectInput } from '@companyai/shared';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
@@ -41,6 +41,14 @@ export class ProjectsService {
     }));
   }
 
+  async modelRegistry(actor: AuthUser): Promise<ProjectModelOption[]> {
+    const rows = await this.prisma.db.aiModel.findMany({
+      where: { organizationId: actor.organizationId, enabled: true, capabilities: { hasSome: ['CHAT', 'IMAGE', 'VISION'] } },
+      orderBy: { label: 'asc' },
+    });
+    return rows.map((m) => ({ id: m.id, label: m.label, provider: m.provider, capabilities: m.capabilities }));
+  }
+
   async get(actor: AuthUser, id: string): Promise<ProjectDetail> {
     const { access } = await this.access.require(actor, id);
     const p = await this.prisma.db.project.findUniqueOrThrow({
@@ -65,6 +73,7 @@ export class ProjectsService {
       createdAt: p.createdAt.toISOString(),
       updatedAt: p.updatedAt.toISOString(),
       access,
+      allowedModelIds: p.allowedModelIds,
     };
   }
 
@@ -98,6 +107,14 @@ export class ProjectsService {
     const kind = input.kind ?? project.kind;
     const clientName = input.clientName !== undefined ? input.clientName : project.clientName;
     if (kind === 'CLIENT' && !clientName) throw new BadRequestException('Client projects need a client name');
+    // Which models may see this project's data is a security setting: organization-wide project managers only, never a project admin.
+    if (input.allowedModelIds) {
+      if (!access.canManageAdmins) throw new ForbiddenException('Only project managers can change which models this project may use');
+      const ids = [...new Set(input.allowedModelIds)];
+      const found = await this.prisma.db.aiModel.count({ where: { id: { in: ids }, organizationId: actor.organizationId } });
+      if (found !== ids.length) throw new BadRequestException('Choose models from the registered list');
+      input = { ...input, allowedModelIds: ids };
+    }
 
     await this.uniqueName(() =>
       this.prisma.db.$transaction(async (tx) => {

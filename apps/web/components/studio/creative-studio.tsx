@@ -34,8 +34,11 @@ export function CreativeStudio() {
       setProjects(p);
       setProjectId((cur) => cur || p[0]?.id || '');
     }, (e: Error) => setError(e.message));
-    api.creativeModels().then(setModels, (e: Error) => setError(e.message));
   }, []);
+  // Only the models this project may use (the project manager's approved list), re-read when the project changes.
+  useEffect(() => {
+    if (projectId) api.creativeModels(projectId).then(setModels, (e: Error) => setError(e.message));
+  }, [projectId]);
 
   const loadAssets = useCallback(
     async (more = false) => {

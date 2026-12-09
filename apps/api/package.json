@@ -1,0 +1,52 @@
+{
+  "name": "@companyai/api",
+  "version": "0.0.0",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node --env-file-if-exists=../../.env dist/main.js",
+    "dev": "tsc -p tsconfig.build.json && pnpm run \"/^watch:/\"",
+    "watch:tsc": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "watch:node": "node --env-file-if-exists=../../.env --watch dist/main.js",
+    "seed": "tsx --env-file-if-exists=../../.env src/cli/seed.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src test",
+    "test": "jest",
+    "test:int": "jest -c jest.int.config.js --runInBand"
+  },
+  "dependencies": {
+    "@companyai/database": "workspace:*",
+    "@companyai/shared": "workspace:*",
+    "@nestjs/common": "^11.1.0",
+    "@nestjs/core": "^11.1.0",
+    "@nestjs/platform-express": "^11.1.0",
+    "argon2": "^0.45.2",
+    "mammoth": "1.13.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "unpdf": "2.2.3",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "^11.1.0",
+    "@types/express": "^5.0.0",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.0.0",
+    "@types/supertest": "^6.0.0",
+    "eslint": "^9.39.5",
+    "jest": "^30.0.0",
+    "supertest": "^7.0.0",
+    "ts-jest": "^29.4.0",
+    "tsx": "^4.0.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "^8.0.0"
+  },
+  "jest": {
+    "preset": "ts-jest",
+    "testEnvironment": "node",
+    "rootDir": "src",
+    "testRegex": ".*[.]spec[.]ts$"
+  }
+}

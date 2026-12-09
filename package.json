@@ -1,0 +1,21 @@
+{
+  "name": "company-ai",
+  "private": true,
+  "packageManager": "pnpm@12.6.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build:packages": "pnpm --filter ./packages/* build",
+    "dev": "pnpm build:packages && pnpm --parallel --filter @companyai/api --filter @companyai/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm build:packages && pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "pnpm build:packages && pnpm -r test",
+    "test:int": "pnpm build:packages && pnpm --filter @companyai/api test:int",
+    "test:e2e": "pnpm --filter @companyai/web test:e2e",
+    "db:migrate": "pnpm --filter @companyai/database migrate:deploy",
+    "db:seed": "pnpm build:packages && pnpm --filter @companyai/api seed"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

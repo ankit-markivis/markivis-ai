@@ -1,0 +1,17 @@
+﻿node_modules/
+.next/
+.next-e2e/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+storage/documents/*
+storage/generated/*
+!storage/**/.gitkeep
+playwright-report/
+test-results/
+*.tsbuildinfo
+.venv/
+__pycache__/
+packages/database/src/generated/

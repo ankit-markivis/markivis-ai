@@ -1,0 +1,706 @@
+// Phase 1: identity, access control, sessions, audit.
+// Conventions: UUIDv7 ids, snake_case tables/columns, timestamptz, soft delete only where history must survive.
+// Full ERD (all phases): docs/architecture/system-design.md. Column reference: docs/database/schema.md.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+model Organization {
+  id                 String              @id @default(uuid(7)) @db.Uuid
+  name               String
+  slug               String              @unique
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  users              User[]
+  departments        Department[]
+  auditLogs          AuditLog[]
+  projects           Project[]
+  agents             Agent[]
+  aiModels           AiModel[]
+  adminConversations AdminConversation[]
+  adminActions       AdminAction[]
+  guidelines         Guideline[]
+  conversations      Conversation[]
+  documents          Document[]
+
+  @@map("organizations")
+}
+
+model User {
+  id                         String              @id @default(uuid(7)) @db.Uuid
+  organizationId             String              @map("organization_id") @db.Uuid
+  /// Always stored lower-case (CHECK constraint in the migration). Unique across the platform: sign-in is by email.
+  email                      String              @unique
+  name                       String
+  passwordHash               String              @map("password_hash")
+  status                     UserStatus          @default(ACTIVE)
+  lastLoginAt                DateTime?           @map("last_login_at") @db.Timestamptz(3)
+  createdAt                  DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt                  DateTime?           @map("deleted_at") @db.Timestamptz(3)
+  organization               Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  roles                      UserRole[]          @relation("UserRoles")
+  rolesAssigned              UserRole[]          @relation("RoleAssigner")
+  departments                UserDepartment[]
+  sessions                   Session[]
+  auditLogs                  AuditLog[]
+  projectMemberships         ProjectMember[]     @relation("ProjectMemberUser")
+  membersAdded               ProjectMember[]     @relation("ProjectMemberAddedBy")
+  projectsCreated            Project[]           @relation("ProjectCreator")
+  agentsOwned                Agent[]             @relation("AgentOwner")
+  agentVersions              AgentVersion[]
+  agentShares                AgentShare[]        @relation("AgentShareUser")
+  agentSharesCreated         AgentShare[]        @relation("AgentShareCreator")
+  modelsCreated              AiModel[]           @relation("ModelCreator")
+  adminConversations         AdminConversation[]
+  adminActions               AdminAction[]       @relation("AdminActionProposer")
+  guidelinesCreated          Guideline[]         @relation("GuidelineCreator")
+  guidelineVersionsCreated   GuidelineVersion[]  @relation("GuidelineVersionCreator")
+  guidelineVersionsPublished GuidelineVersion[]  @relation("GuidelineVersionPublisher")
+  conversations              Conversation[]
+  documents                  Document[]
+
+  // Target of composite FKs that keep user<->department links inside one organization.
+  @@unique([organizationId, id])
+  @@index([organizationId])
+  @@map("users")
+}
+
+model Role {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  key         String           @unique
+  name        String
+  description String?
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  users       UserRole[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  key         String           @unique
+  description String
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  roles       RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id") @db.Uuid
+  permissionId String     @map("permission_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId       String   @map("user_id") @db.Uuid
+  roleId       String   @map("role_id") @db.Uuid
+  assignedById String?  @map("assigned_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user         User     @relation("UserRoles", fields: [userId], references: [id], onDelete: Cascade)
+  role         Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  assignedBy   User?    @relation("RoleAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@index([assignedById])
+  @@map("user_roles")
+}
+
+model Department {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  key            String
+  name           String
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime?           @map("deleted_at") @db.Timestamptz(3)
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  members        UserDepartment[]
+  projects       ProjectDepartment[]
+  agentShares    AgentShare[]
+  guidelines     Guideline[]
+
+  @@unique([organizationId, key])
+  @@unique([organizationId, id])
+  @@map("departments")
+}
+
+/// organization_id is part of both FKs, so a user can only join a department of their own organization.
+model UserDepartment {
+  organizationId String     @map("organization_id") @db.Uuid
+  userId         String     @map("user_id") @db.Uuid
+  departmentId   String     @map("department_id") @db.Uuid
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  user           User       @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Cascade)
+  department     Department @relation(fields: [organizationId, departmentId], references: [organizationId, id], onDelete: Cascade)
+
+  @@id([userId, departmentId])
+  @@index([organizationId, departmentId])
+  @@map("user_departments")
+}
+
+model Session {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  /// SHA-256 of the cookie token. The raw token is never stored.
+  tokenHash  String   @unique @map("token_hash")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+/// Append-only. `detail` holds ids and changed field names, never prompts, document text or secrets.
+model AuditLog {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String?       @map("organization_id") @db.Uuid
+  actorId        String?       @map("actor_id") @db.Uuid
+  action         String
+  targetType     String?       @map("target_type")
+  targetId       String?       @map("target_id")
+  detail         Json?
+  ip             String?
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor          User?         @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([targetType, targetId])
+  @@index([organizationId, createdAt])
+  @@map("audit_logs")
+}
+
+// ---- Phase 2: projects ----
+
+enum ProjectKind {
+  INTERNAL
+  CLIENT
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
+/// Per-project role. Global role decides who may be made ADMIN (PROJECT_ADMIN or SUPER_ADMIN only).
+enum ProjectRole {
+  ADMIN
+  MEMBER
+}
+
+model Project {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  /// Unique per organization among non-deleted projects, case-insensitive (partial index in the migration).
+  name           String
+  kind           ProjectKind
+  clientName     String?             @map("client_name")
+  description    String?
+  status         ProjectStatus       @default(ACTIVE)
+  createdById    String              @map("created_by_id") @db.Uuid
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime?           @map("deleted_at") @db.Timestamptz(3)
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy      User                @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  members        ProjectMember[]
+  departments    ProjectDepartment[]
+  agents         Agent[]
+  agentShares    AgentShare[]
+  guidelines     Guideline[]
+  conversations  Conversation[]
+  documents      Document[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, status])
+  @@map("projects")
+}
+
+/// organization_id is part of both FKs: members always belong to the project's organization.
+model ProjectMember {
+  organizationId String      @map("organization_id") @db.Uuid
+  projectId      String      @map("project_id") @db.Uuid
+  userId         String      @map("user_id") @db.Uuid
+  role           ProjectRole @default(MEMBER)
+  addedById      String?     @map("added_by_id") @db.Uuid
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  project        Project     @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+  user           User        @relation("ProjectMemberUser", fields: [organizationId, userId], references: [organizationId, id], onDelete: Cascade)
+  addedBy        User?       @relation("ProjectMemberAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
+
+  @@id([projectId, userId])
+  @@index([organizationId, userId])
+  @@index([addedById])
+  @@map("project_members")
+}
+
+model ProjectDepartment {
+  organizationId String     @map("organization_id") @db.Uuid
+  projectId      String     @map("project_id") @db.Uuid
+  departmentId   String     @map("department_id") @db.Uuid
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  project        Project    @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+  department     Department @relation(fields: [organizationId, departmentId], references: [organizationId, id], onDelete: Cascade)
+
+  @@id([projectId, departmentId])
+  @@index([organizationId, departmentId])
+  @@map("project_departments")
+}
+
+// ---- Phase 2b: agent builder ----
+
+/// Who a share grants access to. Exactly one of user_id / project_id / department_id is set (CHECK in the migration).
+enum AgentShareTarget {
+  USER
+  PROJECT
+  DEPARTMENT
+}
+
+/// EDIT is only allowed on USER shares (CHECK in the migration).
+enum AgentSharePermission {
+  USE
+  EDIT
+}
+
+/// Current state of an agent. Every change also writes an immutable AgentVersion.
+model Agent {
+  id                   String         @id @default(uuid(7)) @db.Uuid
+  organizationId       String         @map("organization_id") @db.Uuid
+  ownerId              String         @map("owner_id") @db.Uuid
+  name                 String
+  description          String?
+  instructions         String
+  conversationStarters String[]       @map("conversation_starters")
+  /// Optional project whose guidelines/documents the agent uses. Applied at run time only if the RUNNER can access it.
+  projectId            String?        @map("project_id") @db.Uuid
+  /// Allowlisted tool keys (see AGENT_TOOLS in @companyai/shared). Never raw database or filesystem access.
+  tools                String[]
+  currentVersion       Int            @default(1) @map("current_version")
+  /// Model from the registry; null = the chat default. Same organization is checked in the service.
+  modelId              String?        @map("model_id") @db.Uuid
+  model                AiModel?       @relation(fields: [modelId], references: [id], onDelete: SetNull)
+  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt            DateTime?      @map("deleted_at") @db.Timestamptz(3)
+  organization         Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  owner                User           @relation("AgentOwner", fields: [organizationId, ownerId], references: [organizationId, id], onDelete: Restrict)
+  project              Project?       @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  versions             AgentVersion[]
+  shares               AgentShare[]
+  conversations        Conversation[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, ownerId])
+  @@index([projectId])
+  @@map("agents")
+}
+
+/// Insert-only history. `snapshot` holds the editable fields as they were after that version's change.
+model AgentVersion {
+  agentId    String   @map("agent_id") @db.Uuid
+  version    Int
+  snapshot   Json
+  editedById String   @map("edited_by_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  agent      Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  editedBy   User     @relation(fields: [editedById], references: [id], onDelete: Restrict)
+
+  @@id([agentId, version])
+  @@index([editedById])
+  @@map("agent_versions")
+}
+
+model AgentShare {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  agentId        String               @map("agent_id") @db.Uuid
+  targetType     AgentShareTarget     @map("target_type")
+  userId         String?              @map("user_id") @db.Uuid
+  projectId      String?              @map("project_id") @db.Uuid
+  departmentId   String?              @map("department_id") @db.Uuid
+  permission     AgentSharePermission @default(USE)
+  createdById    String               @map("created_by_id") @db.Uuid
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  agent          Agent                @relation(fields: [organizationId, agentId], references: [organizationId, id], onDelete: Cascade)
+  user           User?                @relation("AgentShareUser", fields: [organizationId, userId], references: [organizationId, id], onDelete: Cascade)
+  project        Project?             @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Cascade)
+  department     Department?          @relation(fields: [organizationId, departmentId], references: [organizationId, id], onDelete: Cascade)
+  createdBy      User                 @relation("AgentShareCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  // NULLs are distinct in PostgreSQL, so each of these only constrains rows of its own target type.
+  @@unique([agentId, userId])
+  @@unique([agentId, projectId])
+  @@unique([agentId, departmentId])
+  @@index([organizationId, userId])
+  @@index([organizationId, projectId])
+  @@index([organizationId, departmentId])
+  @@index([createdById])
+  @@map("agent_shares")
+}
+
+// ---- Phase 3: model registry (minimal; extended in Phase 5) and the Super Admin AI ----
+
+enum ModelCapability {
+  CHAT
+  TOOLS
+  VISION
+  IMAGE
+  EMBEDDING
+}
+
+/// The only source of model ids (no hard-coded ids in code). At most one per organization is the Admin AI model (partial unique index).
+model AiModel {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  provider       String            @default("huggingface")
+  /// Provider model id, e.g. "org/model" or "org/model:provider" for the Hugging Face router.
+  modelId        String            @map("model_id")
+  label          String
+  capabilities   ModelCapability[]
+  enabled        Boolean           @default(true)
+  isAdminAi      Boolean           @default(false) @map("is_admin_ai")
+  /// The model new chats use when none is chosen. At most one per organization (partial unique index).
+  isChatDefault  Boolean           @default(false) @map("is_chat_default")
+  createdById    String            @map("created_by_id") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy      User              @relation("ModelCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  agents         Agent[]
+  conversations  Conversation[]
+
+  @@unique([organizationId, modelId])
+  @@unique([organizationId, id])
+  @@index([createdById])
+  @@map("ai_models")
+}
+
+/// A Super Admin's private conversation with the Admin AI.
+model AdminConversation {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  title          String
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user           User           @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Restrict)
+  messages       AdminMessage[]
+  actions        AdminAction[]
+
+  @@index([userId, updatedAt])
+  @@index([organizationId])
+  @@map("admin_conversations")
+}
+
+enum AdminMessageRole {
+  USER
+  ASSISTANT
+  TOOL
+  /// Written by the application (e.g. "action executed"), shown to the model as context, never as the user speaking.
+  NOTE
+}
+
+model AdminMessage {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  conversationId String            @map("conversation_id") @db.Uuid
+  role           AdminMessageRole
+  content        String
+  /// ASSISTANT only: [{ id, name, arguments }] as returned by the model.
+  toolCalls      Json?             @map("tool_calls")
+  /// TOOL only: the call this answers.
+  toolCallId     String?           @map("tool_call_id")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  conversation   AdminConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("admin_messages")
+}
+
+enum AdminActionStatus {
+  PROPOSED
+  EXECUTING
+  EXECUTED
+  FAILED
+  REJECTED
+}
+
+/// A change the model proposed. Nothing is written until the proposing Super Admin confirms it (PROPOSED -> EXECUTING is an atomic claim).
+model AdminAction {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  conversationId String            @map("conversation_id") @db.Uuid
+  proposedById   String            @map("proposed_by_id") @db.Uuid
+  tool           String
+  toolCallId     String            @map("tool_call_id")
+  input          Json
+  preview        Json
+  status         AdminActionStatus @default(PROPOSED)
+  result         Json?
+  error          String?
+  expiresAt      DateTime          @map("expires_at") @db.Timestamptz(3)
+  decidedAt      DateTime?         @map("decided_at") @db.Timestamptz(3)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  conversation   AdminConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  proposedBy     User              @relation("AdminActionProposer", fields: [organizationId, proposedById], references: [organizationId, id], onDelete: Restrict)
+
+  @@index([conversationId, createdAt])
+  @@index([organizationId, proposedById])
+  @@map("admin_actions")
+}
+
+// ---- Phase 4: guideline engine ----
+// Precedence (strongest first): platform policy (code) > GLOBAL > PROJECT > DEPARTMENT > PROJECT_DEPARTMENT > task (per request).
+
+enum GuidelineScope {
+  GLOBAL
+  PROJECT
+  DEPARTMENT
+  PROJECT_DEPARTMENT
+}
+
+enum GuidelineVersionStatus {
+  DRAFT
+  PUBLISHED
+  SUPERSEDED
+}
+
+enum RuleStrength {
+  STRICT
+  PREFERENCE
+}
+
+/// One guideline document per scope target (unique index in the migration). Content lives in versions.
+model Guideline {
+  id             String             @id @default(uuid(7)) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  scope          GuidelineScope
+  projectId      String?            @map("project_id") @db.Uuid
+  departmentId   String?            @map("department_id") @db.Uuid
+  title          String
+  createdById    String             @map("created_by_id") @db.Uuid
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  project        Project?           @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  department     Department?        @relation(fields: [organizationId, departmentId], references: [organizationId, id], onDelete: Restrict)
+  createdBy      User               @relation("GuidelineCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  versions       GuidelineVersion[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, scope])
+  @@index([projectId])
+  @@index([departmentId])
+  @@index([createdById])
+  @@map("guidelines")
+}
+
+/// DRAFT is editable; PUBLISHED and SUPERSEDED are frozen (trigger). One DRAFT and one PUBLISHED per guideline (partial unique indexes).
+model GuidelineVersion {
+  id            String                  @id @default(uuid(7)) @db.Uuid
+  guidelineId   String                  @map("guideline_id") @db.Uuid
+  version       Int
+  status        GuidelineVersionStatus  @default(DRAFT)
+  /// Change summary written by the editor.
+  note          String?
+  createdById   String                  @map("created_by_id") @db.Uuid
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  publishedById String?                 @map("published_by_id") @db.Uuid
+  publishedAt   DateTime?               @map("published_at") @db.Timestamptz(3)
+  guideline     Guideline               @relation(fields: [guidelineId], references: [id], onDelete: Restrict)
+  createdBy     User                    @relation("GuidelineVersionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  publishedBy   User?                   @relation("GuidelineVersionPublisher", fields: [publishedById], references: [id], onDelete: Restrict)
+  rules         GuidelineRule[]
+  pinnedBy      ConversationGuideline[]
+
+  @@unique([guidelineId, version])
+  @@index([createdById])
+  @@index([publishedById])
+  @@map("guideline_versions")
+}
+
+/// A rule with a topic + value takes part in deterministic conflict checks; free-text rules (no topic) do not.
+model GuidelineRule {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  versionId String           @map("version_id") @db.Uuid
+  position  Int
+  section   String
+  topic     String?
+  value     String?
+  strength  RuleStrength
+  statement String
+  version   GuidelineVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@unique([versionId, position])
+  @@index([topic])
+  @@map("guideline_rules")
+}
+
+// ---- Phase 5: team chat ----
+
+/// A user's private chat. Optional project (context + access) and agent (instructions + tools); both checked live on every message.
+model Conversation {
+  id             String                  @id @default(uuid(7)) @db.Uuid
+  organizationId String                  @map("organization_id") @db.Uuid
+  userId         String                  @map("user_id") @db.Uuid
+  projectId      String?                 @map("project_id") @db.Uuid
+  agentId        String?                 @map("agent_id") @db.Uuid
+  /// Registry model; null after the model was deleted (falls back to the default).
+  modelId        String?                 @map("model_id") @db.Uuid
+  title          String
+  /// Task-level instructions: the weakest layer, below every guideline.
+  instructions   String?
+  createdAt      DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime?               @map("deleted_at") @db.Timestamptz(3)
+  organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user           User                    @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Restrict)
+  project        Project?                @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  agent          Agent?                  @relation(fields: [organizationId, agentId], references: [organizationId, id], onDelete: Restrict)
+  model          AiModel?                @relation(fields: [modelId], references: [id], onDelete: SetNull)
+  messages       ChatMessage[]
+  pins           ConversationGuideline[]
+
+  @@index([userId, updatedAt])
+  @@index([organizationId])
+  @@index([projectId])
+  @@index([agentId])
+  @@index([modelId])
+  @@map("conversations")
+}
+
+enum ChatRole {
+  USER
+  ASSISTANT
+}
+
+enum ChatMessageStatus {
+  COMPLETE
+  STREAMING
+  FAILED
+  STOPPED
+}
+
+model ChatMessage {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  conversationId   String            @map("conversation_id") @db.Uuid
+  role             ChatRole
+  content          String
+  status           ChatMessageStatus @default(COMPLETE)
+  /// Provider model id actually used (a snapshot: the registry entry may change later).
+  model            String?
+  error            String?
+  promptTokens     Int?              @map("prompt_tokens")
+  completionTokens Int?              @map("completion_tokens")
+  /// Sources the answer was given: [{ n, documentId, title, location }] (ids and titles only, no document text).
+  citations        Json?
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  conversation     Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("chat_messages")
+}
+
+/// The exact published guideline versions a conversation uses (pinning). Refreshing replaces the set.
+model ConversationGuideline {
+  conversationId     String           @map("conversation_id") @db.Uuid
+  guidelineVersionId String           @map("guideline_version_id") @db.Uuid
+  conversation       Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  guidelineVersion   GuidelineVersion @relation(fields: [guidelineVersionId], references: [id], onDelete: Restrict)
+
+  @@id([conversationId, guidelineVersionId])
+  @@index([guidelineVersionId])
+  @@map("conversation_guidelines")
+}
+
+// ---- Phase 6: project documents ----
+
+enum DocumentStatus {
+  PROCESSING
+  READY
+  FAILED
+}
+
+/// An uploaded file. Belongs to one project; readable by whoever can access that project.
+model Document {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  projectId      String          @map("project_id") @db.Uuid
+  uploadedById   String          @map("uploaded_by_id") @db.Uuid
+  /// Original file name, shown to users only. Storage uses storage_key.
+  title          String
+  mimeType       String          @map("mime_type")
+  sizeBytes      Int             @map("size_bytes")
+  /// Random key under the storage root; never derived from the file name.
+  storageKey     String          @unique @map("storage_key")
+  sha256         String
+  status         DocumentStatus  @default(PROCESSING)
+  error          String?
+  chunkCount     Int             @default(0) @map("chunk_count")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime?       @map("deleted_at") @db.Timestamptz(3)
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  project        Project         @relation(fields: [organizationId, projectId], references: [organizationId, id], onDelete: Restrict)
+  uploadedBy     User            @relation(fields: [organizationId, uploadedById], references: [organizationId, id], onDelete: Restrict)
+  chunks         DocumentChunk[]
+
+  @@unique([projectId, id])
+  @@index([organizationId, projectId])
+  @@map("documents")
+}
+
+/// A searchable piece of a document. Copies organization and project so searches filter on indexed columns.
+model DocumentChunk {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  projectId      String   @map("project_id") @db.Uuid
+  documentId     String   @map("document_id") @db.Uuid
+  position       Int
+  content        String
+  /// Where in the file, e.g. "page 3" or "sheet Budget".
+  location       String?
+  /// Unit-length vector (dev: real[] ranked in SQL, see D10). Null until embedded.
+  embedding      Float[]  @db.Real
+  /// Provider model id that produced the embedding.
+  embeddingModel String?  @map("embedding_model")
+  document       Document @relation(fields: [projectId, documentId], references: [projectId, id], onDelete: Cascade)
+
+  @@unique([documentId, position])
+  @@index([organizationId, projectId])
+  @@map("document_chunks")
+}

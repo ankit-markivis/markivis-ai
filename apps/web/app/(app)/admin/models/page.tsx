@@ -1,0 +1,16 @@
+import type { Metadata } from 'next';
+import { ModelsAdmin } from '@/components/admin-ai/models-admin';
+import { PageHeader } from '@/components/page';
+import { requireUser } from '@/lib/session';
+
+export const metadata: Metadata = { title: 'Models' };
+
+export default async function Page() {
+  await requireUser('models.manage');
+  return (
+    <>
+      <PageHeader title="Models" description="Hugging Face models the workspace may use. Model ids live only here, never in code." />
+      <ModelsAdmin />
+    </>
+  );
+}

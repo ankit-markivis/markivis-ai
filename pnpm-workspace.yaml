@@ -1,0 +1,16 @@
+﻿packages:
+  - apps/*
+  - packages/*
+allowBuilds:
+  '@prisma/engines': true
+  prisma: true
+  '@nestjs/core': true
+  # false: use argon2's shipped prebuild. A locally compiled .node is blocked by Windows Smart App Control.
+  argon2: false
+  sharp: true
+  esbuild: true
+  '@parcel/watcher': false
+  unrs-resolver: false
+overrides:
+  # GHSA-q7qp-rjg7-q26m (via @nestjs/platform-express). Uploads arrive in Phase 6; patched now.
+  multer: '>=2.5.0'

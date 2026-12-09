@@ -20,6 +20,7 @@ import type {
   AdminConversationDetail,
   AdminConversationSummary,
   AiModelView,
+  ProviderStatus,
   CreateModelInput,
   UpdateModelInput,
   AgentDetail,
@@ -119,6 +120,7 @@ export const api = {
   resolveGuidelines: (projectId: string | null, departmentIds: string[]) =>
     call<ResolvedContext>(`/guidelines/resolve?${new URLSearchParams({ ...(projectId ? { projectId } : {}), ...(departmentIds.length ? { departmentIds: departmentIds.join(',') } : {}) })}`),
   models: () => call<AiModelView[]>('/models'),
+  modelProviders: () => call<ProviderStatus[]>('/models/providers'),
   createModel: (input: CreateModelInput) => call<AiModelView>('/models', { method: 'POST', ...json(input) }),
   updateModel: (id: string, patch: UpdateModelInput) => call<AiModelView>(`/models/${id}`, { method: 'PATCH', ...json(patch) }),
   deleteModel: (id: string) => call<void>(`/models/${id}`, { method: 'DELETE' }),

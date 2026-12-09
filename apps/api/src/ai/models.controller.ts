@@ -17,6 +17,12 @@ export class ModelsController {
     return this.models.list(actor);
   }
 
+  /** Which providers the server has credentials for (never the credentials). */
+  @Get('providers')
+  providers() {
+    return this.models.providers();
+  }
+
   @Post()
   create(@CurrentUser() actor: AuthUser, @Body(new ZodPipe(createModelSchema)) body: CreateModelInput) {
     return this.models.create(actor, body);

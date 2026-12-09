@@ -296,14 +296,50 @@ const modelFields = {
   label: z.string().trim().min(1).max(80),
   capabilities: z.array(z.enum(MODEL_CAPABILITIES)).min(1).max(MODEL_CAPABILITIES.length),
 };
-export const createModelSchema = z.object({
-  modelId: z
-    .string()
-    .trim()
-    .max(200)
-    .regex(/^[\w.-]+\/[\w.-]+(:[\w.-]+)?$/, 'Use the Hugging Face id, e.g. org/model or org/model:provider'),
-  ...modelFields,
-});
+/** Model providers the server can route to. Which ones work depends on server configuration (see ProviderStatus). */
+export const MODEL_PROVIDERS = ['huggingface', 'openai', 'anthropic', 'gemini', 'openai_compatible'] as const;
+export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
+export const PROVIDER_LABEL: Record<ModelProvider, string> = {
+  huggingface: 'Hugging Face',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  gemini: 'Google Gemini',
+  openai_compatible: 'OpenAI-compatible (LiteLLM, Bedrock gateway, local)',
+};
+/** Capabilities each provider adapter implements. A model can only claim what its provider supports. */
+export const PROVIDER_CAPABILITIES: Record<ModelProvider, readonly ModelCapability[]> = {
+  huggingface: ['CHAT', 'TOOLS', 'VISION', 'IMAGE', 'EMBEDDING'],
+  openai: ['CHAT', 'TOOLS', 'VISION', 'IMAGE', 'EMBEDDING'],
+  anthropic: ['CHAT', 'TOOLS', 'VISION'],
+  gemini: ['CHAT', 'TOOLS', 'VISION', 'EMBEDDING'],
+  openai_compatible: ['CHAT', 'TOOLS', 'VISION', 'IMAGE', 'EMBEDDING'],
+};
+
+export interface ProviderStatus {
+  id: ModelProvider;
+  label: string;
+  /** Credentials (or a base URL) are configured on the server. Says nothing about whether they are valid: use "Test" on a model. */
+  configured: boolean;
+  capabilities: readonly ModelCapability[];
+}
+
+export const createModelSchema = z
+  .object({
+    provider: z.enum(MODEL_PROVIDERS).default('huggingface'),
+    modelId: z.string().trim().min(1).max(200),
+    ...modelFields,
+  })
+  .superRefine((v, ctx) => {
+    const hf = v.provider === 'huggingface';
+    if (!(hf ? /^[\w.-]+\/[\w.-]+(:[\w.-]+)?$/ : /^[\w.:/@-]+$/).test(v.modelId))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['modelId'],
+        message: hf ? 'Use the Hugging Face id, e.g. org/model or org/model:provider' : 'Use the provider model id, e.g. gpt-4.1 or claude-opus-5-5',
+      });
+    const unsupported = v.capabilities.filter((c) => !PROVIDER_CAPABILITIES[v.provider].includes(c));
+    if (unsupported.length) ctx.addIssue({ code: 'custom', path: ['capabilities'], message: `${PROVIDER_LABEL[v.provider]} does not support: ${unsupported.join(', ')}` });
+  });
 export type CreateModelInput = z.infer<typeof createModelSchema>;
 
 export const updateModelSchema = z

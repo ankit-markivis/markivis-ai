@@ -5,7 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { createPrismaClient, type PrismaClient } from '@companyai/database';
-import { ModelGateway, type ChatRequest, type ChatResult, type StreamChunk } from '../src/ai/model-gateway';
+import { ModelGateway, type ChatRequest, type ChatResult, type ImageRequest, type ImageResult, type ModelRef, type StreamChunk } from '../src/ai/model-gateway';
 import { AppModule } from '../src/app.module';
 import { hashPassword } from '../src/auth/password';
 import { ENV, loadEnv } from '../src/config/env';
@@ -17,6 +17,8 @@ try {
   /* CI sets env directly */
 }
 export const DB_URL = process.env.DATABASE_URL_TEST!;
+/** 1x1 transparent PNG. */
+export const TINY_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 export const ORIGIN = 'http://localhost:3000';
 export const PW = 'integration-test-password';
 
@@ -41,7 +43,7 @@ export class ScriptedGateway extends ModelGateway {
   /** Deterministic bag-of-words vectors: texts sharing words are similar. Set `embedFails` to simulate a provider error. */
   embedFails = false;
   readonly embedded: string[][] = [];
-  async embed(_model: string, inputs: string[]): Promise<number[][]> {
+  async embed(_model: ModelRef, inputs: string[]): Promise<number[][]> {
     this.embedded.push(inputs);
     if (this.embedFails) throw new Error('embedding provider down');
     return inputs.map((t) => {
@@ -49,6 +51,18 @@ export class ScriptedGateway extends ModelGateway {
       for (const w of t.toLowerCase().match(/[a-z]{3,}/g) ?? []) v[[...w].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 64, 7)] += 1;
       return v;
     });
+  }
+
+  /** Returns a tiny valid PNG per request; set `imageFails` to simulate a provider error, `imageDelayMs` for slow generations. */
+  imageFails = false;
+  imageDelayMs = 0;
+  readonly images: ImageRequest[] = [];
+  async generateImage(req: ImageRequest, signal: AbortSignal): Promise<ImageResult> {
+    this.images.push(req);
+    if (this.imageDelayMs) await new Promise((r) => setTimeout(r, this.imageDelayMs));
+    signal.throwIfAborted();
+    if (this.imageFails) throw new Error('image provider down');
+    return { bytes: Buffer.from(TINY_PNG, 'base64'), mimeType: 'image/png' };
   }
 
   /** Streams the next scripted answer in 3 chunks, `chunkDelayMs` apart (set it to test Stop). */

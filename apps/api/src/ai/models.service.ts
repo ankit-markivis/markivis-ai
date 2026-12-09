@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@companyai/database';
-import type { AiModelView, ChatModelOption, CreateModelInput, UpdateModelInput } from '@companyai/shared';
+import { PROVIDER_CAPABILITIES, type AiModelView, type ChatModelOption, type CreateModelInput, type ModelProvider, type UpdateModelInput } from '@companyai/shared';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
@@ -26,6 +26,10 @@ export class ModelsService {
     private readonly audit: AuditService,
     private readonly gateway: ModelGateway,
   ) {}
+
+  providers() {
+    return this.gateway.providers();
+  }
 
   async list(actor: AuthUser): Promise<AiModelView[]> {
     const rows = await this.prisma.db.aiModel.findMany({ where: { organizationId: actor.organizationId }, orderBy: { createdAt: 'asc' } });
@@ -56,6 +60,8 @@ export class ModelsService {
     if (next.isChatDefault && (!next.enabled || !next.capabilities.includes('CHAT'))) {
       throw new BadRequestException('The default chat model must be enabled and support chat');
     }
+    const unsupported = next.capabilities.filter((c) => !PROVIDER_CAPABILITIES[next.provider as ModelProvider]?.includes(c));
+    if (unsupported.length) throw new BadRequestException(`This provider does not support: ${unsupported.join(', ')}`);
     return view(
       await this.prisma.db.$transaction(async (tx) => {
         // Only one Admin AI model per organization (also a partial unique index).
@@ -80,10 +86,10 @@ export class ModelsService {
   async test(actor: AuthUser, id: string): Promise<{ ok: true; reply: string }> {
     const m = await this.find(actor, id);
     if (!m.capabilities.includes('CHAT') && m.capabilities.includes('EMBEDDING')) {
-      const [v] = await this.gateway.embed(m.modelId, ['test']);
+      const [v] = await this.gateway.embed(m, ['test']);
       return { ok: true, reply: `embedding with ${v.length} dimensions` };
     }
-    const r = await this.gateway.chat({ model: m.modelId, messages: [{ role: 'user', content: 'Reply with the single word OK.' }] });
+    const r = await this.gateway.chat({ provider: m.provider, model: m.modelId, messages: [{ role: 'user', content: 'Reply with the single word OK.' }] });
     return { ok: true, reply: (r.content ?? '').slice(0, 100) };
   }
 

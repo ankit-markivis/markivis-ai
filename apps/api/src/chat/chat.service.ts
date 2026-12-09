@@ -7,7 +7,6 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { Prisma } from '@companyai/database';
 import type {
@@ -23,6 +22,7 @@ import type {
 } from '@companyai/shared';
 import { AgentsService } from '../agents/agents.service';
 import { ModelGateway } from '../ai/model-gateway';
+import { notConnected } from '../ai/providers/common';
 import { ModelsService } from '../ai/models.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../auth/auth.types';
@@ -185,7 +185,7 @@ export class ChatService {
     }
     const model = await this.models.chatModel(actor.organizationId, c.modelId, agent?.modelId);
     if (!model) throw new ConflictException('No chat model is set up yet. A Super Admin can add one under Models.');
-    if (!this.gateway.connected) throw new ServiceUnavailableException('The model provider is not connected (HF_TOKEN is not set on the server)');
+    if (!this.gateway.isConnected(model.provider)) throw notConnected(model.provider);
     if (!this.perUser.allow(actor.id)) throw new HttpException('Too many messages. Please wait a minute.', HttpStatus.TOO_MANY_REQUESTS);
     const busy = await this.prisma.db.chatMessage.findFirst({
       where: { conversationId: id, status: 'STREAMING', updatedAt: { gt: new Date(Date.now() - STREAM_STALE_MS) } },
@@ -235,7 +235,7 @@ export class ChatService {
     let status: 'COMPLETE' | 'FAILED' | 'STOPPED' = 'COMPLETE';
     let error: string | null = null;
     try {
-      for await (const chunk of this.gateway.stream({ model: model.modelId, messages: toChatMessages(system, [...history, { role: 'USER', content }]) }, abort.signal)) {
+      for await (const chunk of this.gateway.stream({ provider: model.provider, model: model.modelId, messages: toChatMessages(system, [...history, { role: 'USER', content }]) }, abort.signal)) {
         if ('delta' in chunk) {
           text += chunk.delta;
           sink.send({ type: 'delta', text: chunk.delta });

@@ -3,7 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { AdminAiController } from './ai/admin-ai.controller';
 import { AdminAiService } from './ai/admin-ai.service';
 import { AdminTools } from './ai/admin-tools';
-import { HfRouterGateway, ModelGateway } from './ai/model-gateway';
+import { ModelGateway, RoutingGateway } from './ai/model-gateway';
 import { ModelsController } from './ai/models.controller';
 import { ModelsService } from './ai/models.service';
 import { AgentsController } from './agents/agents.controller';
@@ -43,7 +43,7 @@ import { UsersService } from './users/users.service';
     ProjectAccessService,
     ProjectsService,
     AgentsService,
-    { provide: ModelGateway, useClass: HfRouterGateway },
+    { provide: ModelGateway, useClass: RoutingGateway },
     ModelsService,
     AdminTools,
     AdminAiService,

@@ -16,6 +16,7 @@
     "test:int": "jest -c jest.int.config.js --runInBand"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "@companyai/database": "workspace:*",
     "@companyai/shared": "workspace:*",
     "@nestjs/common": "^11.1.0",

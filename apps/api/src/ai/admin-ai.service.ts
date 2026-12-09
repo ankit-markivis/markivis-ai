@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, } from '@nestjs/common';
 import type { Prisma } from '@companyai/database';
 import type { AdminActionResult, AdminActionView, AdminAiStatus, AdminConversationDetail, AdminConversationItem, AdminConversationSummary } from '@companyai/shared';
 import { z } from 'zod';
@@ -7,6 +7,7 @@ import { AuthUser } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminTools, type AdminTool, type WriteTool } from './admin-tools';
 import { ModelGateway, type ChatMessage, type ToolCall, type ToolSpec } from './model-gateway';
+import { notConnected } from './providers/common';
 import { ModelsService } from './models.service';
 
 const MAX_STEPS = 6; // model turns per user message (lookups chain; this bounds cost and loops)
@@ -44,7 +45,7 @@ export class AdminAiService {
 
   async status(actor: AuthUser): Promise<AdminAiStatus> {
     const m = await this.models.adminModel(actor.organizationId);
-    return { connected: this.gateway.connected, model: m && { label: m.label, modelId: m.modelId } };
+    return { connected: m ? this.gateway.isConnected(m.provider) : this.gateway.connected, model: m && { label: m.label, modelId: m.modelId } };
   }
 
   async conversations(actor: AuthUser): Promise<AdminConversationSummary[]> {
@@ -66,7 +67,7 @@ export class AdminAiService {
     // Check readiness before writing anything.
     const model = await this.models.adminModel(actor.organizationId);
     if (!model) throw new ConflictException('No Admin AI model is set up. Add one under Models and mark it as the Admin AI model.');
-    if (!this.gateway.connected) throw new ServiceUnavailableException('The model provider is not connected (HF_TOKEN is not set on the server)');
+    if (!this.gateway.isConnected(model.provider)) throw notConnected(model.provider);
 
     const convId = conversationId
       ? (await this.own(actor, conversationId)).id
@@ -80,7 +81,7 @@ export class AdminAiService {
 
     let done = false;
     for (let step = 0; step < MAX_STEPS && !done; step++) {
-      const res = await this.gateway.chat({ model: model.modelId, messages: [system, ...(await this.history(convId))], tools: specs });
+      const res = await this.gateway.chat({ provider: model.provider, model: model.modelId, messages: [system, ...(await this.history(convId))], tools: specs });
       await this.addMessage(convId, {
         role: 'ASSISTANT',
         content: res.content ?? '',

@@ -80,10 +80,10 @@ export class DocumentSearch {
   /** Empty when no embedding model is set up, the provider is not connected, or embedding the query fails. */
   private async semantic({ organizationId, projectIds }: { organizationId: string; projectIds: string[] }, query: string, limit: number): Promise<Row[]> {
     const model = await this.embeddingModel(organizationId);
-    if (!model || !this.gateway.connected) return [];
+    if (!model || !this.gateway.isConnected(model.provider)) return [];
     let vector: number[];
     try {
-      vector = normalize((await this.gateway.embed(model.modelId, [query]))[0]);
+      vector = normalize((await this.gateway.embed(model, [query]))[0]);
     } catch (e) {
       this.log.warn(`query embedding failed, keyword search only: ${(e as Error).message}`);
       return [];
@@ -107,11 +107,11 @@ export class DocumentSearch {
    * Started after uploads and searches, so it catches up once a model is added or changed.
    */
   async backfill(organizationId: string): Promise<void> {
-    if (this.backfilling.has(organizationId) || !this.gateway.connected) return;
+    if (this.backfilling.has(organizationId)) return;
     this.backfilling.add(organizationId);
     try {
       const model = await this.embeddingModel(organizationId);
-      if (!model) return;
+      if (!model || !this.gateway.isConnected(model.provider)) return;
       for (;;) {
         const rows = await this.prisma.db.documentChunk.findMany({
           where: { organizationId, document: { deletedAt: null, status: 'READY' }, OR: [{ embeddingModel: null }, { embeddingModel: { not: model.modelId } }] },
@@ -119,7 +119,7 @@ export class DocumentSearch {
           take: BATCH,
         });
         if (!rows.length) return;
-        const vectors = await this.gateway.embed(model.modelId, rows.map((r) => r.content));
+        const vectors = await this.gateway.embed(model, rows.map((r) => r.content));
         await this.prisma.db.$transaction(rows.map((r, i) => this.prisma.db.documentChunk.update({ where: { id: r.id }, data: { embedding: normalize(vectors[i]), embeddingModel: model.modelId } })));
       }
     } catch (e) {

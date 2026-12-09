@@ -142,7 +142,7 @@ describe('changes need confirmation', () => {
     // The model learns the outcome on its next turn.
     ai.next(say('Done.'));
     await as('boss').post(`/admin-ai/conversations/${conv}/messages`, { content: 'thanks' }).expect(201);
-    expect(ai.requests.at(-1)!.messages.some((m) => m.role === 'user' && m.content.includes('was confirmed by the admin and executed'))).toBe(true);
+    expect(ai.requests.at(-1)!.messages.some((m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes('was confirmed by the admin and executed'))).toBe(true);
   });
 
   it('final states cannot be changed in the database', async () => {
@@ -194,5 +194,31 @@ describe('model test endpoint', () => {
     const m = (await as('boss').get('/models').expect(200)).body[0];
     ai.next(say('OK'));
     expect((await as('boss').post(`/models/${m.id}/test`).expect(200)).body).toEqual({ ok: true, reply: 'OK' });
+  });
+});
+
+describe('providers', () => {
+  it('lists provider status (never credentials) to Super Admins only', async () => {
+    await as('pa').get('/models/providers').expect(403);
+    const list = (await as('boss').get('/models/providers').expect(200)).body as { id: string; configured: boolean; capabilities: string[] }[];
+    expect(list.map((p) => p.id)).toEqual(['huggingface', 'openai', 'anthropic', 'gemini', 'openai_compatible']);
+    expect(JSON.stringify(list)).not.toMatch(/key|token|secret/i);
+  });
+
+  it('validates model ids and capabilities against the provider', async () => {
+    await as('boss').post('/models', { provider: 'huggingface', modelId: 'no-slash', label: 'x', capabilities: ['CHAT'] }).expect(400);
+    await as('boss').post('/models', { provider: 'nope', modelId: 'm', label: 'x', capabilities: ['CHAT'] }).expect(400);
+    const bad = await as('boss').post('/models', { provider: 'anthropic', modelId: 'claude-test', label: 'x', capabilities: ['CHAT', 'IMAGE'] }).expect(400);
+    expect(JSON.stringify(bad.body)).toContain('Anthropic does not support: IMAGE');
+    const m = (await as('boss').post('/models', { provider: 'anthropic', modelId: 'claude-test', label: 'Claude', capabilities: ['CHAT', 'TOOLS', 'VISION'] }).expect(201)).body;
+    expect(m.provider).toBe('anthropic');
+    await as('boss').patch(`/models/${m.id}`, { capabilities: ['EMBEDDING'] }).expect(400);
+  });
+
+  it('routes calls with the model provider', async () => {
+    const m = ((await as('boss').get('/models').expect(200)).body as { id: string; modelId: string }[]).find((x) => x.modelId === 'claude-test')!;
+    ai.next(say('OK'));
+    await as('boss').post(`/models/${m.id}/test`).expect(200);
+    expect(ai.requests.at(-1)).toMatchObject({ provider: 'anthropic', model: 'claude-test' });
   });
 });

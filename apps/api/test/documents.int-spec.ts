@@ -153,6 +153,11 @@ describe('cross-project isolation', () => {
     ai.next(say('No idea.'));
     expect((await send('bob', chat.id, 'Zephyr launch budget?')).at(-1)).toMatchObject({ message: { citations: [] } }); // nothing cited
     expect(systemPrompt()).not.toContain('40k');
+
+    // A model that invents a source number gets no citation for it: only retrieved documents can be cited.
+    ai.next(say('Print costs 900 [1], per the board memo [7].'));
+    const invented = await send('bob', chat.id, 'What does Zephyr print cost?');
+    expect((invented.at(-1) as { message: { citations: { n: number }[] } }).message.citations.map((c) => c.n)).toEqual([1]);
   });
 
   it('a chat without a project gets no documents', async () => {

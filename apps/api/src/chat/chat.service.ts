@@ -9,8 +9,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@companyai/database';
+import { ASPECT_RATIOS } from '@companyai/shared';
 import type {
+  AspectRatio,
   ChatMessageView,
+  ChatProposal,
   Citation,
   ChatModelOption,
   ChatStreamEvent,
@@ -21,9 +24,11 @@ import type {
   UpdateConversationInput,
 } from '@companyai/shared';
 import { AgentsService } from '../agents/agents.service';
-import { ModelGateway } from '../ai/model-gateway';
+import { ModelGateway, type ToolSpec } from '../ai/model-gateway';
 import { notConnected } from '../ai/providers/common';
 import { UsageService } from '../usage/usage.service';
+import { CreativeService } from '../creative/creative.service';
+import { z } from 'zod';
 import { ModelsService } from '../ai/models.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../auth/auth.types';
@@ -55,8 +60,32 @@ const messageView = (m: MessageRow): ChatMessageView => ({
   model: m.model,
   error: m.status === 'STREAMING' && Date.now() - m.updatedAt.getTime() > STREAM_STALE_MS ? 'Interrupted' : m.error,
   citations: (m.citations as Citation[] | null) ?? [],
+  proposal: (m.proposal as ChatProposal | null) ?? null,
   createdAt: m.createdAt.toISOString(),
 });
+
+/** The one tool an agent with image_generation gets in chat. It only proposes: the user approves before anything runs. */
+const IMAGE_TOOL: ToolSpec = {
+  name: 'generate_image',
+  description:
+    'Propose an image for the user to approve. Nothing is created until the user approves it in the chat. Use it only when the user asks for an image.',
+  parameters: {
+    type: 'object',
+    properties: {
+      prompt: { type: 'string', description: 'What the image shows, in one or two sentences' },
+      aspectRatio: { type: 'string', enum: Object.keys(ASPECT_RATIOS) },
+    },
+    required: ['prompt'],
+  },
+};
+const imageArgs = z.object({ prompt: z.string().trim().min(3).max(2000), aspectRatio: z.enum(Object.keys(ASPECT_RATIOS) as [AspectRatio, ...AspectRatio[]]).default('1:1') });
+function parseArgs(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
 /** The sources the answer actually refers to as [n]; ids, titles and locations only. */
 const cited = (sources: { n: number; documentId: string; title: string; location: string | null }[], text: string): Prisma.InputJsonValue | typeof Prisma.DbNull => {
   const used = sources.filter((s) => text.includes(`[${s.n}]`)).map(({ n, documentId, title, location }) => ({ n, documentId, title, location }));
@@ -89,6 +118,7 @@ export class ChatService {
     private readonly agents: AgentsService,
     private readonly documents: DocumentSearch,
     private readonly usage: UsageService,
+    private readonly creative: CreativeService,
   ) {}
 
   modelOptions(actor: AuthUser): Promise<ChatModelOption[]> {
@@ -237,14 +267,30 @@ export class ChatService {
     let usage: { promptTokens: number; completionTokens: number } | null = null;
     let status: 'COMPLETE' | 'FAILED' | 'STOPPED' = 'COMPLETE';
     let failure: unknown;
+    let proposal: ChatProposal | null = null;
     const started = performance.now();
+    // Agents with the image tool answer in one piece so they can propose an image (only in project chats, for people with Creative Studio access).
+    const offerImage =
+      !!agent?.tools.includes('image_generation') && !!c.projectId && actor.permissions.includes('creative.use') && model.capabilities.includes('TOOLS');
     let error: string | null = null;
     try {
-      for await (const chunk of this.gateway.stream({ provider: model.provider, model: model.modelId, messages: toChatMessages(system, [...history, { role: 'USER', content }]) }, abort.signal)) {
-        if ('delta' in chunk) {
-          text += chunk.delta;
-          sink.send({ type: 'delta', text: chunk.delta });
-        } else usage = chunk.usage;
+      const messages = toChatMessages(system, [...history, { role: 'USER', content }]);
+      if (offerImage) {
+        const res = await this.gateway.chat({ provider: model.provider, model: model.modelId, messages, tools: [IMAGE_TOOL] });
+        usage = res.usage ?? null;
+        const call = res.toolCalls.find((t) => t.name === 'generate_image');
+        const args = call ? imageArgs.safeParse(parseArgs(call.arguments)) : null;
+        if (args?.success) proposal = { tool: 'generate_image', prompt: args.data.prompt, aspectRatio: args.data.aspectRatio, status: 'PENDING', jobId: null };
+        abort.signal.throwIfAborted();
+        text = res.content ?? '';
+        if (text) sink.send({ type: 'delta', text });
+      } else {
+        for await (const chunk of this.gateway.stream({ provider: model.provider, model: model.modelId, messages }, abort.signal)) {
+          if ('delta' in chunk) {
+            text += chunk.delta;
+            sink.send({ type: 'delta', text: chunk.delta });
+          } else usage = chunk.usage;
+        }
       }
     } catch (e) {
       if (abort.signal.aborted) status = 'STOPPED';
@@ -270,6 +316,7 @@ export class ChatService {
           promptTokens: usage?.promptTokens,
           completionTokens: usage?.completionTokens,
           citations: cited(sources, text),
+          proposal: proposal ? { ...proposal } : undefined,
         },
       })
       .finally(() => {
@@ -279,6 +326,32 @@ export class ChatService {
     if (status === 'FAILED') sink.send({ type: 'error', message: error! });
     sink.send({ type: 'done', message: messageView(saved) });
     sink.end();
+  }
+
+  /** Approves (runs, with the approver's own permissions) or rejects an image the agent proposed. Each proposal is decided once. */
+  async decideProposal(actor: AuthUser, id: string, messageId: string, decision: 'approve' | 'reject'): Promise<ChatMessageView> {
+    const c = await this.own(actor, id);
+    const m = await this.prisma.db.chatMessage.findFirst({ where: { id: messageId, conversationId: id } });
+    const p = m?.proposal as ChatProposal | null | undefined;
+    if (!m || !p) throw new NotFoundException('Proposal not found');
+    if (decision === 'approve' && (!actor.permissions.includes('creative.use') || !c.projectId)) throw new ForbiddenException('You need Creative Studio access in a project chat to create images');
+    // Claim the decision atomically: a second click (or tab) gets 409.
+    const claimed = await this.prisma.db.chatMessage.updateMany({
+      where: { id: messageId, proposal: { path: ['status'], equals: 'PENDING' } },
+      data: { proposal: { ...p, status: decision === 'approve' ? 'APPROVED' : 'REJECTED' } },
+    });
+    if (!claimed.count) throw new ConflictException('This proposal was already decided');
+    if (decision === 'approve') {
+      try {
+        const job = await this.creative.generate(actor, { projectId: c.projectId!, modelId: null, prompt: p.prompt, negativePrompt: null, aspectRatio: p.aspectRatio, brand: { guidelines: true, campaign: null }, title: null }, c.agentId);
+        await this.prisma.db.chatMessage.update({ where: { id: messageId }, data: { proposal: { ...p, status: 'APPROVED', jobId: job.id } } });
+      } catch (e) {
+        await this.prisma.db.chatMessage.update({ where: { id: messageId }, data: { proposal: { ...p, status: 'PENDING' } } });
+        throw e;
+      }
+    }
+    await this.audit.log({ action: `chat.proposal_${decision === 'approve' ? 'approved' : 'rejected'}`, actor, target: { type: 'chat_message', id: messageId }, detail: { conversationId: id, tool: p.tool } });
+    return messageView(await this.prisma.db.chatMessage.findUniqueOrThrow({ where: { id: messageId } }));
   }
 
   /** Stops the answer being written in this conversation (if any) and returns once what was written is saved. */

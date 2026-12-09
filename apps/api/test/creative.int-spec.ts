@@ -1,10 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import type { PrismaClient } from '@companyai/database';
-import type { AssetDetail, AssetView, CreativeJobView } from '@companyai/shared';
+import type { AssetDetail, AssetView, ChatMessageView, ConversationDetail, CreativeJobView } from '@companyai/shared';
 import { CreativeService } from '../src/creative/creative.service';
 import { seedReferenceData } from '../src/seed';
-import { buildApp, createUser, login, ORIGIN, resetDb, say, ScriptedGateway, testDb, TINY_PNG } from './helpers';
+import { buildApp, call, createUser, login, ORIGIN, resetDb, say, ScriptedGateway, testDb, TINY_PNG } from './helpers';
 
 let db: PrismaClient;
 let app: NestExpressApplication;
@@ -249,5 +249,57 @@ describe('AI creative review', () => {
 
     ai.next(say('I think it looks nice!'));
     await as('designer').post(`/creative/assets/${asset.id}/review`).expect(502);
+  });
+});
+
+describe('agent image tool in chat', () => {
+  let agent: string;
+  const sendChat = (who: string, conv: string, content: string) => as(who).post(`/chat/conversations/${conv}/messages`, { content }).buffer(true);
+  const lastAssistant = async (who: string, conv: string) => ((await as(who).get(`/chat/conversations/${conv}`).expect(200)).body as ConversationDetail).messages.at(-1)!;
+
+  beforeAll(async () => {
+    const chatModel = (await db.aiModel.create({ data: { organizationId: org, modelId: 'acme/tools', label: 'Tools', capabilities: ['CHAT', 'TOOLS'], isChatDefault: true, createdById: ids.boss } })).id;
+    agent = (
+      await as('designer')
+        .post('/agents', { name: 'Poster bot', instructions: 'You design posters for the team.', tools: ['image_generation'], modelId: chatModel })
+        .expect(201)
+    ).body.id;
+  });
+
+  it('the agent only proposes; nothing is generated until the user approves', async () => {
+    const conv = (await as('designer').post('/chat/conversations', { projectId: project, agentId: agent }).expect(201)).body.id as string;
+    const before = ai.images.length;
+    ai.next((req) => {
+      expect(req.tools?.map((t) => t.name)).toEqual(['generate_image']);
+      return { content: 'Here is my idea.', toolCalls: call('generate_image', { prompt: 'A teal poster for the spring sale', aspectRatio: '3:4' })().toolCalls };
+    });
+    expect((await sendChat('designer', conv, 'Make me a poster')).status).toBe(200);
+    const m = await lastAssistant('designer', conv);
+    expect(m).toMatchObject({ content: 'Here is my idea.', proposal: { tool: 'generate_image', prompt: 'A teal poster for the spring sale', aspectRatio: '3:4', status: 'PENDING', jobId: null } });
+    expect(ai.images.length).toBe(before);
+
+    await as('lead').post(`/chat/conversations/${conv}/messages/${m.id}/proposal`, { decision: 'approve' }).expect(404); // not their chat
+    const approved = (await as('designer').post(`/chat/conversations/${conv}/messages/${m.id}/proposal`, { decision: 'approve' }).expect(200)).body as ChatMessageView;
+    expect(approved.proposal).toMatchObject({ status: 'APPROVED' });
+    await as('designer').post(`/chat/conversations/${conv}/messages/${m.id}/proposal`, { decision: 'reject' }).expect(409);
+    const job = await settle('designer', approved.proposal!.jobId!);
+    expect(job.status).toBe('SUCCEEDED');
+    expect(ai.images.at(-1)).toMatchObject({ width: 896, height: 1152 });
+    expect(await db.creativeJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({ userId: ids.designer, agentId: agent });
+  });
+
+  it('rejecting runs nothing; chats without a project get no image tool', async () => {
+    const conv = (await as('designer').post('/chat/conversations', { projectId: project, agentId: agent }).expect(201)).body.id as string;
+    ai.next(call('generate_image', { prompt: 'Another poster' }));
+    await sendChat('designer', conv, 'Another one');
+    const m = await lastAssistant('designer', conv);
+    const before = ai.images.length;
+    expect((await as('designer').post(`/chat/conversations/${conv}/messages/${m.id}/proposal`, { decision: 'reject' }).expect(200)).body.proposal.status).toBe('REJECTED');
+    expect(ai.images.length).toBe(before);
+
+    const plain = (await as('designer').post('/chat/conversations', { agentId: agent }).expect(201)).body.id as string;
+    ai.next(say('Images need a project chat.'));
+    await sendChat('designer', plain, 'Make me a poster');
+    expect(ai.requests.at(-1)!.tools).toBeUndefined();
   });
 });

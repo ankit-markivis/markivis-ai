@@ -397,8 +397,12 @@ export interface ChatMessageView {
   error: string | null;
   /** Documents the answer cites, numbered as in the answer text ([1], [2]…). */
   citations: Citation[];
+  /** An action the agent proposed; it runs only after the user approves it. */
+  proposal: ChatProposal | null;
   createdAt: string;
 }
+
+export const proposalDecisionSchema = z.object({ decision: z.enum(['approve', 'reject']) });
 
 export interface Citation {
   n: number;

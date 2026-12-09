@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, P
 import {
   chatMessageSchema,
   createConversationSchema,
+  proposalDecisionSchema,
   updateConversationSchema,
   type ChatStreamEvent,
   type CreateConversationInput,
@@ -62,6 +63,17 @@ export class ChatController {
   @HttpCode(200)
   stop(@CurrentUser() actor: AuthUser, @Param('id', uuid) id: string) {
     return this.chat.stop(actor, id);
+  }
+
+  @Post('conversations/:id/messages/:messageId/proposal')
+  @HttpCode(200)
+  decide(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', uuid) id: string,
+    @Param('messageId', uuid) messageId: string,
+    @Body(new ZodPipe(proposalDecisionSchema)) body: { decision: 'approve' | 'reject' },
+  ) {
+    return this.chat.decideProposal(actor, id, messageId, body.decision);
   }
 
   /** Server-Sent Events: `data: <ChatStreamEvent JSON>` per event. Errors before the stream starts are normal JSON responses. */

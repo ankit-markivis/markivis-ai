@@ -774,6 +774,7 @@ model UsageEvent {
 
   @@index([organizationId, createdAt])
   @@index([organizationId, userId, createdAt])
+  @@index([organizationId, kind, createdAt], map: "usage_events_org_kind_created")
   @@index([organizationId, projectId, createdAt])
   @@index([aiModelId])
   @@index([userId])

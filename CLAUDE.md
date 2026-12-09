@@ -17,6 +17,8 @@ pnpm db:migrate | pnpm db:seed | scripts\db-setup.ps1
 pnpm --filter @companyai/database migrate:create -- --name <name>   # then edit SQL if needed, then pnpm db:migrate
 ```
 
+After `migrate:create`, read the generated SQL: Prisma emits `DROP INDEX` for hand-written indexes it cannot model (e.g. `usage_limits_one_per_target`, NULLS NOT DISTINCT). Delete those lines before applying. Put indexes Prisma can model in `schema.prisma` instead.
+
 `packages/*` compile to `dist/`; root scripts build them first. After editing `packages/shared` or the Prisma schema, run `pnpm build:packages`.
 
 ## Code rules

@@ -1,6 +1,6 @@
 'use client';
 
-import type { AgentDetail, ChatMessageView, ChatModelOption, ConversationDetail, ConversationSummary, ProjectSummary } from '@companyai/shared';
+import type { AgentDetail, ChatMessageView, CreativeJobView, ChatModelOption, ConversationDetail, ConversationSummary, ProjectSummary } from '@companyai/shared';
 import { BookOpenCheck, MessageSquare, Plus, RefreshCw, Send, Sparkles, Square, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -12,7 +12,7 @@ import { Alert, inputClass, Select } from '../ui/field';
 
 const STATUS_NOTE: Partial<Record<ChatMessageView['status'], string>> = { STOPPED: 'Stopped', FAILED: 'Failed' };
 
-function Message({ m }: { m: ChatMessageView }) {
+function Message({ m, conversationId, onChange }: { m: ChatMessageView; conversationId: string; onChange: (m: ChatMessageView) => void }) {
   const note = STATUS_NOTE[m.status];
   return (
     <div className={cn('flex flex-col', m.role === 'user' ? 'items-end' : 'items-start')}>
@@ -35,12 +35,75 @@ function Message({ m }: { m: ChatMessageView }) {
           ))}
         </ol>
       )}
+      {m.proposal && <ProposalCard m={m} conversationId={conversationId} onChange={onChange} />}
       {note && (
         <span className={cn('mt-1 text-[11px]', m.status === 'FAILED' ? 'text-danger' : 'text-muted')}>
           {note}
           {m.error && `: ${m.error}`}
         </span>
       )}
+    </div>
+  );
+}
+
+/** An image the agent wants to make. Nothing runs until the user approves it. */
+function ProposalCard({ m, conversationId, onChange }: { m: ChatMessageView; conversationId: string; onChange: (m: ChatMessageView) => void }) {
+  const p = m.proposal!;
+  const [job, setJob] = useState<CreativeJobView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+
+  useEffect(() => {
+    if (!p.jobId) return;
+    let stop = false;
+    const tick = async () => {
+      const j = await api.creativeJob(p.jobId!).catch(() => null);
+      if (stop) return;
+      setJob(j);
+      if (j && (j.status === "QUEUED" || j.status === "RUNNING")) setTimeout(tick, 1500);
+    };
+    void tick();
+    return () => void (stop = true);
+  }, [p.jobId]);
+
+  async function decide(decision: "approve" | "reject") {
+    setWorking(true);
+    setError(null);
+    try {
+      onChange(await api.decideProposal(conversationId, m.id, decision));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  return (
+    <div className="mt-1.5 w-full max-w-[85%] space-y-2 rounded-xl border border-line bg-surface p-3 text-[13px]" aria-label="Image proposal">
+      <p className="text-xs font-semibold text-muted">The agent wants to make an image ({p.aspectRatio})</p>
+      <p className="whitespace-pre-wrap">{p.prompt}</p>
+      {p.status === "PENDING" && (
+        <div className="flex gap-2">
+          <Button size="sm" disabled={working} onClick={() => decide("approve")}>
+            Approve and generate
+          </Button>
+          <Button size="sm" variant="outline" disabled={working} onClick={() => decide("reject")}>
+            Reject
+          </Button>
+        </div>
+      )}
+      {p.status === "REJECTED" && <p className="text-xs text-muted">Rejected. Nothing was generated.</p>}
+      {p.status === "APPROVED" &&
+        (job?.resultAssetId ? (
+          <Link href="/studio" className="block">
+            <img src={api.assetUrl(job.resultAssetId)} alt={p.prompt} className="max-h-72 rounded-lg border border-line" />
+          </Link>
+        ) : (
+          <p role="status" className={cn("text-xs", job?.status === "FAILED" ? "text-danger" : "text-muted")}>
+            {job?.status === "FAILED" ? `Generation failed${job.error ? `: ${job.error}` : ""}` : job?.status === "CANCELLED" ? "Cancelled." : "Generating… it will also appear in Creative Studio."}
+          </p>
+        ))}
+      {error && <Alert>{error}</Alert>}
     </div>
   );
 }
@@ -228,7 +291,7 @@ export function ChatWorkspace({ agentId, projectId, canManageModels }: { agentId
                 <ContextBar c={conv} busy={busy} onRefresh={() => run(async () => setConv(await api.refreshChatContext(conv.id)))} />
                 {conv.instructions && <p className="rounded-lg border border-line px-3 py-2 text-xs text-muted">Task instructions: {conv.instructions}</p>}
                 {conv.messages.map((m) => (
-                  <Message key={m.id} m={m} />
+                  <Message key={m.id} m={m} conversationId={conv.id} onChange={(next) => patchMessages((all) => all.map((x) => (x.id === next.id ? next : x)))} />
                 ))}
               </>
             ) : (

@@ -72,7 +72,7 @@ Scope: what is enforced as of Phase 1, and the rules later phases must keep. Thr
 
 ## Which model sees project data
 
-- A project has an **approved models** list (`projects.allowed_model_ids`; empty = no restriction). It is applied in the query (`approvedModels()`) for project chats, image generation, editing and review, together with the role filter. A model id named by the client cannot bypass it (covered by `test/model-routing.int-spec.ts`, which found and fixed exactly that bug during development). Only `projects.manage` can change it; changes are audited by field name.
+- A project has an **approved models** list (`projects.allowed_model_ids`; empty = no restriction). It is applied in the query (`approvedModels()`) for project chats, image generation, editing and review, together with the role filter, and per project for embeddings (`DocumentSearch.embeddingModels()`): a project's document text and its search queries reach only an embedding model it approves, and never any if it approves none. A model id named by the client cannot bypass it (covered by `test/model-routing.int-spec.ts`, which found and fixed exactly that bug during development). Only `projects.manage` can change it; changes are audited by field name.
 - Automatic routing uses message length and retrieval results only: no model reads the prompt to decide, so routing sends nothing anywhere. See `docs/operations/model-routing.md`.
 - Provider credentials: explicit only (Bedrock key or IAM pair, Vertex service-account file outside the repository); ambient cloud credentials on the server are ignored. See `docs/deployment/cloud-model-providers.md`.
 

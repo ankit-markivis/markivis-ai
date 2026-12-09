@@ -14,6 +14,17 @@ Each project has an **approved models** list (project page → *Approved AI mode
 - **Existing conversations:** if a conversation chose a model that is later un-approved, the next message uses an approved one instead.
 - **Chats outside any project** are not affected.
 
+### Embeddings (document indexing and search)
+
+Document text and search queries go to an embedding model, so the list applies there too, per project:
+
+- Each project uses the **oldest enabled embedding model it approves** (an empty list approves all, so with no restrictions everything uses the oldest model, as before).
+- **A project that approves no embedding model is never embedded.** Its text and the queries about it go nowhere; it still has keyword search, and shows no semantic matches.
+- Changing the list re-embeds that project in the background with its new model (after the next upload or search). Old vectors stay in the database but are not used. Other projects are untouched.
+- A search across several projects sends the query only to the embedding models of those projects, and compares it only with chunks made by the same model.
+- Only embedding models appear in the approval list if they are registered with the EMBEDDING capability.
+- Covered by `apps/api/test/embeddings-policy.int-spec.ts`.
+
 Use it to keep confidential client work on providers whose data terms you trust (for example Bedrock or Vertex inside your own cloud account), and let non-sensitive projects use cheaper models.
 
 ## 2. Rule-based routing (cost and fit)

@@ -44,7 +44,7 @@ export class DocumentsService {
     const { access } = await this.projects.require(actor, projectId);
     const [rows, model] = await Promise.all([
       this.prisma.db.document.findMany({ where: { organizationId: actor.organizationId, projectId, deletedAt: null }, include, orderBy: { createdAt: 'desc' } }),
-      this.search.embeddingModel(actor.organizationId),
+      this.search.embeddingModel(actor.organizationId, projectId),
     ]);
     const embedded = model
       ? await this.prisma.db.documentChunk.groupBy({ by: ['documentId'], where: { projectId, embeddingModel: model.modelId }, _count: true })

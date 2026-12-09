@@ -43,7 +43,7 @@ export class ProjectsService {
 
   async modelRegistry(actor: AuthUser): Promise<ProjectModelOption[]> {
     const rows = await this.prisma.db.aiModel.findMany({
-      where: { organizationId: actor.organizationId, enabled: true, capabilities: { hasSome: ['CHAT', 'IMAGE', 'VISION'] } },
+      where: { organizationId: actor.organizationId, enabled: true, capabilities: { hasSome: ['CHAT', 'IMAGE', 'VISION', 'EMBEDDING'] } },
       orderBy: { label: 'asc' },
     });
     return rows.map((m) => ({ id: m.id, label: m.label, provider: m.provider, capabilities: m.capabilities }));

@@ -79,6 +79,7 @@ Last updated: 2026-12-09. Branch `feat/phases-7-9` (not pushed). Baseline audit:
 
 - Per-project approved models (chat, image, review), enforced in the API; only `projects.manage` changes it. Rule-based routing by model tier (light / standard / advanced) when nobody picked a model, with the reason recorded and shown. Details: `docs/operations/model-routing.md`.
 - App renamed to **Markivis AI** (visible name only; the internal package scope `@companyai/*` and the repo folder are unchanged).
+- The approved list also governs embeddings: per-project embedding model, no embedding at all for a project that approves none (keyword search only).
 - Not done: a router *model*, prompt redaction, per-department default models.
 
 **Phase 8 — Usage, pricing, limits, analytics**

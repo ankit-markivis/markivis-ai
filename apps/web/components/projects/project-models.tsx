@@ -38,7 +38,7 @@ export function ProjectModels({ project, onSaved }: { project: ProjectDetail; on
   }
 
   const summary = project.allowedModelIds.length
-    ? `Only ${project.allowedModelIds.length} approved model${project.allowedModelIds.length === 1 ? '' : 's'} can read this project's chats, documents and images.`
+    ? `Only ${project.allowedModelIds.length} approved model${project.allowedModelIds.length === 1 ? '' : 's'} can read this project's chats, documents (including indexing) and images.`
     : "No restriction: any model a person's role allows can be used for this project.";
 
   return (
@@ -49,7 +49,7 @@ export function ProjectModels({ project, onSaved }: { project: ProjectDetail; on
         <>
           {error && <Alert>{error}</Alert>}
           <p className="text-xs text-muted">
-            Tick the models this project may use. Leave everything unticked for no restriction. Use this to keep confidential work on providers you trust.
+            Tick the models this project may use. Leave everything unticked for no restriction. Use this to keep confidential work on providers you trust. Include an embedding model, or this project's documents get keyword search only (their text is never sent to an unapproved embedding model).
           </p>
           {registry?.length === 0 && <p className="text-xs text-muted">No models are registered yet.</p>}
           <ul className="grid gap-1.5">
@@ -64,7 +64,7 @@ export function ProjectModels({ project, onSaved }: { project: ProjectDetail; on
                   />
                   <span className="font-medium">{m.label}</span>
                   <span className="text-xs text-muted">{m.provider}</span>
-                  {m.capabilities.filter((c) => c === 'CHAT' || c === 'IMAGE' || c === 'VISION').map((c) => (
+                  {m.capabilities.filter((c) => c === 'CHAT' || c === 'IMAGE' || c === 'VISION' || c === 'EMBEDDING').map((c) => (
                     <Tag key={c}>{c.toLowerCase()}</Tag>
                   ))}
                 </label>

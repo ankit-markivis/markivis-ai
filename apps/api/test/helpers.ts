@@ -43,8 +43,11 @@ export class ScriptedGateway extends ModelGateway {
   /** Deterministic bag-of-words vectors: texts sharing words are similar. Set `embedFails` to simulate a provider error. */
   embedFails = false;
   readonly embedded: string[][] = [];
-  async embed(_model: ModelRef, inputs: string[]): Promise<number[][]> {
+  /** Which provider model id each embedding call went to, with its inputs. */
+  readonly embeddedBy: { model: string; inputs: string[] }[] = [];
+  async embed(model: ModelRef, inputs: string[]): Promise<number[][]> {
     this.embedded.push(inputs);
+    this.embeddedBy.push({ model: model.modelId, inputs });
     if (this.embedFails) throw new Error('embedding provider down');
     return inputs.map((t) => {
       const v = new Array<number>(64).fill(0);

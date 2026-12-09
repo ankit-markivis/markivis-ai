@@ -9,7 +9,7 @@ export default async function AdminPage() {
   const me = await requireUser('users.read');
   return (
     <>
-      <PageHeader title="Console" description="People, roles and departments. Projects, models and analytics arrive in later phases." />
+      <PageHeader title="Console" description="People, roles and departments. Models, limits, usage and the audit log have their own pages." />
       <UsersAdmin meId={me.id} canManage={me.permissions.includes('users.manage')} />
     </>
   );

@@ -6,7 +6,7 @@ const labels = (p: readonly string[]) => navFor(p).flatMap((s) => s.items.map((i
 
 describe('navFor', () => {
   it('shows everything to a Super Admin', () => {
-    expect(labels(ROLE_PERMISSIONS.SUPER_ADMIN)).toEqual(['Chat', 'Projects', 'Guidelines', 'Agents', 'Creative Studio', 'Admin AI', 'Models', 'Console']);
+    expect(labels(ROLE_PERMISSIONS.SUPER_ADMIN)).toEqual(['Chat', 'Projects', 'Guidelines', 'Agents', 'Creative Studio', 'Admin AI', 'Models', 'Limits', 'Usage', 'Audit log', 'Console']);
   });
 
   it('hides administration (and its section) from a Team Member', () => {

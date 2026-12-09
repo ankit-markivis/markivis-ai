@@ -36,6 +36,7 @@ export default defineConfig({
         // Never a real provider in E2E: the fake model below.
         HF_TOKEN: 'e2e-fake-token',
         MODEL_GATEWAY_BASE_URL: 'http://127.0.0.1:3199/v1',
+        EMBEDDING_BASE_URL: 'http://127.0.0.1:3199/hf',
       },
       reuseExistingServer: false,
       timeout: 120_000,

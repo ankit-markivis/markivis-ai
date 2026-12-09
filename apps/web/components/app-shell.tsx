@@ -1,12 +1,13 @@
 'use client';
 
 import type { Me } from '@companyai/shared';
-import { BookOpenCheck, Bot, Cpu, FolderKanban, LogOut, Menu, MessageSquare, Moon, Palette, Settings, ShieldCheck, Sparkles, Sun, X } from 'lucide-react';
+import { BarChart3, BookOpenCheck, Bot, Cpu, Gauge, ScrollText, FolderKanban, LogOut, Menu, MessageSquare, Moon, Palette, Settings, ShieldCheck, Sparkles, Sun, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/api';
 import { navFor, type NavItem } from '@/lib/nav';
+import { ROLE_LABEL } from './projects/labels';
 import { cn } from '@/lib/utils';
 
 const ICONS: Record<NavItem['icon'], typeof Bot> = {
@@ -18,10 +19,12 @@ const ICONS: Record<NavItem['icon'], typeof Bot> = {
   'admin-ai': Bot,
   models: Cpu,
   console: ShieldCheck,
+  usage: BarChart3,
+  limits: Gauge,
+  audit: ScrollText,
   settings: Settings,
 };
 
-const ROLE_LABEL: Record<string, string> = { SUPER_ADMIN: 'Super Admin', PROJECT_ADMIN: 'Project Admin', TEAM_MEMBER: 'Team Member' };
 
 function ThemeToggle() {
   const [dark, setDark] = useState(false);

@@ -1,12 +1,12 @@
 'use client';
 
-import { MODEL_CAPABILITIES, PROVIDER_LABEL, type AiModelView, type ModelCapability, type ModelProvider, type ProviderStatus } from '@companyai/shared';
+import { MODEL_CAPABILITIES, PROVIDER_LABEL, ROLE_KEYS, type AiModelView, type ModelPriceView, type RoleKey, type ModelCapability, type ModelProvider, type ProviderStatus } from '@companyai/shared';
 import { Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
 import { Button } from '../ui/button';
 import { Alert, Field, Select } from '../ui/field';
-import { Tag } from '../projects/labels';
+import { ROLE_LABEL, Tag } from '../projects/labels';
 
 const CAP_LABEL: Record<ModelCapability, string> = { CHAT: 'Chat', TOOLS: 'Tool calling', VISION: 'Vision', IMAGE: 'Image generation', EMBEDDING: 'Embeddings (document search)' };
 
@@ -108,6 +108,7 @@ export function ModelsAdmin() {
                   <Tag key={c}>{CAP_LABEL[c]}</Tag>
                 ))}
               </div>
+              <ModelSettings m={m} onSaved={load} />
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" onClick={() => run(async () => setNotice(`Model replied: “${(await api.testModel(m.id)).reply}”`))}>Test</Button>
@@ -128,5 +129,110 @@ export function ModelsAdmin() {
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Price history (each change is a new effective-dated row) and which roles may use the model. */
+function ModelSettings({ m, onSaved }: { m: AiModelView; onSaved: () => unknown }) {
+  const [prices, setPrices] = useState<ModelPriceView[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [roles, setRoles] = useState<RoleKey[]>(m.allowedRoles);
+  const load = () => api.prices(m.id).then(setPrices, (e: Error) => setError(e.message));
+
+  async function save(action: () => Promise<unknown>) {
+    setError(null);
+    try {
+      await action();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <details className="mt-3 text-[13px]" onToggle={(e) => (e.currentTarget.open && !prices ? void load() : undefined)}>
+      <summary className="cursor-pointer text-xs font-medium text-muted hover:text-fg">Pricing and access</summary>
+      <div className="mt-3 grid gap-4">
+        {error && <Alert>{error}</Alert>}
+        <fieldset className="grid gap-1.5">
+          <legend className="mb-1 font-medium">Who may use it</legend>
+          <p className="text-xs text-muted">Nobody ticked means every role.</p>
+          <div className="flex flex-wrap gap-3">
+            {ROLE_KEYS.map((r) => (
+              <label key={r} className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={roles.includes(r)}
+                  onChange={(e) => setRoles(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r))}
+                  className="accent-[var(--color-accent)]"
+                />
+                {ROLE_LABEL[r]}
+              </label>
+            ))}
+          </div>
+          <div>
+            <Button size="sm" variant="outline" onClick={() => save(async () => (await api.updateModel(m.id, { allowedRoles: roles }), await onSaved()))}>
+              Save access
+            </Button>
+          </div>
+        </fieldset>
+        <div className="grid gap-2">
+          <h4 className="font-medium">Prices (used for estimated costs)</h4>
+          {prices?.length === 0 && <p className="text-xs text-muted">No price yet. Calls are counted, but their cost shows as unknown.</p>}
+          {!!prices?.length && (
+            <table className="w-full text-left text-xs">
+              <thead className="text-muted">
+                <tr>
+                  <th className="py-1 font-medium">From</th>
+                  <th className="font-medium">Input / 1M tokens</th>
+                  <th className="font-medium">Output / 1M tokens</th>
+                  <th className="font-medium">Per image</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {prices.map((p) => (
+                  <tr key={p.id} className="border-t border-line">
+                    <td className="py-1">{new Date(p.effectiveFrom).toLocaleString()}</td>
+                    <td>{p.inputPerMillion} {p.currency}</td>
+                    <td>{p.outputPerMillion} {p.currency}</td>
+                    <td>{p.perImage} {p.currency}</td>
+                    <td>{p.active && <span className="text-accent">current</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <form
+            aria-label={`New price for ${m.label}`}
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              const num = (k: string) => Number(f.get(k) || 0);
+              const from = String(f.get("effectiveFrom") || "");
+              void save(async () =>
+                setPrices(
+                  await api.addPrice(m.id, {
+                    inputPerMillion: num("inputPerMillion"),
+                    outputPerMillion: num("outputPerMillion"),
+                    perImage: num("perImage"),
+                    currency: String(f.get("currency") || "USD"),
+                    ...(from ? { effectiveFrom: new Date(from).toISOString() } : {}),
+                  }),
+                ),
+              );
+            }}
+          >
+            <Field name="inputPerMillion" label="Input / 1M" type="number" min={0} step="any" className="w-28" />
+            <Field name="outputPerMillion" label="Output / 1M" type="number" min={0} step="any" className="w-28" />
+            <Field name="perImage" label="Per image" type="number" min={0} step="any" className="w-24" />
+            <Field name="currency" label="Currency" defaultValue="USD" maxLength={3} className="w-20" />
+            <Field name="effectiveFrom" label="From (empty = now)" type="datetime-local" />
+            <Button type="submit" size="sm">Add price</Button>
+          </form>
+          <p className="text-xs text-muted">Old prices are kept, so past costs do not change.</p>
+        </div>
+      </div>
+    </details>
   );
 }

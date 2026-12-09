@@ -21,6 +21,7 @@ test('upload a project document, search it, get it cited in project chat, then d
   }
 
   await page.goto(`/projects/${project.id}`);
+  await page.waitForLoadState('networkidle'); // a file set before hydration never reaches React's onChange
   await page.getByLabel('Upload document').setInputFiles({ name: 'zephyr-brief.txt', mimeType: 'text/plain', buffer: Buffer.from('Zephyr launch budget is 40k euros.\n\nLaunch date: 12 March.') });
   const list = page.getByRole('list', { name: 'Documents' });
   await expect(list.getByRole('link', { name: 'zephyr-brief.txt' })).toBeVisible();

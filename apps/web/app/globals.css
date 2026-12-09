@@ -15,6 +15,8 @@
   --accent-fg: oklch(0.99 0 0);
   --danger: oklch(0.55 0.2 27);
   --ring: oklch(0.52 0.19 268 / 0.45);
+  /* Chart series 1, validated (contrast, chroma) against the light and dark surfaces. */
+  --series-1: #257de0;
 }
 .dark {
   --bg: oklch(0.16 0.006 260);
@@ -27,6 +29,7 @@
   --accent-fg: oklch(0.16 0.01 260);
   --danger: oklch(0.7 0.18 25);
   --ring: oklch(0.68 0.16 268 / 0.5);
+  --series-1: #338ced;
   color-scheme: dark;
 }
 
@@ -41,6 +44,7 @@
   --color-accent-fg: var(--accent-fg);
   --color-danger: var(--danger);
   --color-ring: var(--ring);
+  --color-series-1: var(--series-1);
   --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
 }
 

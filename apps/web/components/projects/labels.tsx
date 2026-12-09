@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 
 export const STATUS_LABEL: Record<ProjectStatus, string> = { ACTIVE: 'Active', ON_HOLD: 'On hold', COMPLETED: 'Completed', ARCHIVED: 'Archived' };
 export const KIND_LABEL: Record<ProjectKind, string> = { CLIENT: 'Client', INTERNAL: 'Internal' };
+export const ROLE_LABEL: Record<string, string> = { SUPER_ADMIN: "Super Admin", PROJECT_ADMIN: "Project Admin", TEAM_MEMBER: "Team Member" };
 export const PROJECT_ROLE_LABEL: Record<ProjectRole, string> = { ADMIN: 'Project admin', MEMBER: 'Member' };
 
 const DOT: Record<ProjectStatus, string> = { ACTIVE: 'bg-emerald-500', ON_HOLD: 'bg-amber-500', COMPLETED: 'bg-sky-500', ARCHIVED: 'bg-muted' };

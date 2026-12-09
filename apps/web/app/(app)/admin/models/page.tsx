@@ -9,7 +9,7 @@ export default async function Page() {
   await requireUser('models.manage');
   return (
     <>
-      <PageHeader title="Models" description="Hugging Face models the workspace may use. Model ids live only here, never in code." />
+      <PageHeader title="Models" description="AI models from every connected provider, their prices and who may use them. Model ids live only here, never in code." />
       <ModelsAdmin />
     </>
   );
